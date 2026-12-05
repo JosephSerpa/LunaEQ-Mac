@@ -1,0 +1,5 @@
+module CLunaDSP [system] {
+    header "../../../engine/include/luna_dsp.h"
+    link "luna_dsp"
+    export *
+}
