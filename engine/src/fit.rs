@@ -9,7 +9,10 @@
 use crate::biquad;
 use crate::model::{Band, FilterType};
 
-const GOOD_ENOUGH_DB: f64 = 0.25;
+/// Error que ya no se escucha: no vale la pena agregar otro filtro.
+const GOOD_ENOUGH_DB: f64 = 0.4;
+/// Filtros más chicos que esto se descartan al final (correcciones inaudibles).
+const PRUNE_DB: f64 = 0.4;
 
 struct Fitter<'a> {
     freqs: &'a [f64],
@@ -153,7 +156,18 @@ pub fn fit_curve(freqs: &[f64], target: &[f64], sample_rate: f64, max_filters: u
         f.refine(20);
     }
     f.refine(60);
-    f.bands.retain(|b| b.gain.abs() >= 0.05);
+    // Se quitan los filtros mínimos y se reajusta el resto: menos puntos, igual sonido.
+    let before = f.bands.len();
+    let keep: Vec<bool> = f.bands.iter().map(|b| b.gain.abs() >= PRUNE_DB).collect();
+    if keep.iter().any(|k| !k) {
+        let mut i = 0;
+        f.bands.retain(|_| { let k = keep[i]; i += 1; k });
+        let mut j = 0;
+        f.curves.retain(|_| { let k = keep[j]; j += 1; k });
+        if f.bands.len() < before {
+            f.refine(40);
+        }
+    }
     f.bands
 }
 

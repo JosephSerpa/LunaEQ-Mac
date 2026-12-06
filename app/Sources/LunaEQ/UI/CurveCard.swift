@@ -200,7 +200,7 @@ struct CurveCard: View {
             Button(L("Suavizar todo", "Smooth all")) { updateAnchors { $0 = PenMath.smoothAll($0) } }
             Button(L("Convertir a Parametric", "Convert to Parametric")) {
                 updateLayer { l in
-                    l.bands = EQMath.fitLayer(l, maxFilters: 12)
+                    l.bands = EQMath.fitLayer(l, maxFilters: 8)
                     l.kind = .parametric
                 }
                 editor.selectedBand = 0

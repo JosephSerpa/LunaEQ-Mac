@@ -26,6 +26,10 @@ final class EditorState {
     /// Respuesta real de los biquads (cuando hay Pen, Multiply u Over), calculada aparte.
     var realized: [Double]?
 
+    /// Al pasar una capa de Parametric a Pen se guardan sus puntos originales. Si se vuelve
+    /// a Parametric sin mover las anclas, se recuperan tal cual (sin aproximar de nuevo).
+    var penOrigin: [UUID: (anchors: [PenAnchor], bands: [Band])] = [:]
+
     static let maxBands = 16
     static let graphPoints = 220
 

@@ -223,23 +223,33 @@ struct TopBar: View {
     }
 
     private func setMode(_ mode: EditorMode) {
-        guard let layer else { return }
+        guard let layer, layer.kind != (mode == .pen ? .pen : .parametric) else { return }
         let idx = layerIdx
+        let origin = editor.penOrigin[layer.id]
         store.edit { p in
             var ls = p.layers(for: editor.group)
-            switch (layer.kind, mode) {
-            case (.parametric, .pen):
+            if mode == .pen {
                 // Anclas que siguen la curva actual: suena igual, pero ahora se edita con la pluma.
                 ls[idx].anchors = PenMath.anchors(following: { EQMath.layerCurve(layer, freqs: $0) })
                 ls[idx].kind = .pen
                 ls[idx].syncPen()
-            case (.pen, .parametric):
-                ls[idx].bands = EQMath.fitLayer(layer, maxFilters: 12)
+            } else {
+                if let origin, origin.anchors == layer.anchors {
+                    // No se tocó nada en Pen: vuelven los puntos originales, exactos.
+                    ls[idx].bands = origin.bands
+                } else {
+                    // Se editó en Pen: se aproxima con pocos filtros (las correcciones inaudibles se descartan).
+                    ls[idx].bands = EQMath.fitLayer(layer, maxFilters: 8)
+                }
                 ls[idx].kind = .parametric
-            default:
-                break
             }
             p.setLayers(ls, for: editor.group)
+        }
+        if mode == .pen {
+            let now = store.editing.layers(for: editor.group)
+            if now.indices.contains(idx) { editor.penOrigin[layer.id] = (now[idx].anchors, layer.bands) }
+        } else {
+            editor.penOrigin[layer.id] = nil
         }
         editor.selectedBand = 0
     }

@@ -59,7 +59,8 @@ struct EqGraphView: View {
             let w = geo.size.width, h = geo.size.height
             let freqs = EQMath.logFreqs(EditorState.graphPoints, from: editor.zoomLo, to: editor.zoomHi)
             let total = EQMath.profileCurve(profile, freqs: freqs)
-            let layerCurve: [Double]? = (layers.count > 1 || editor.group != .all) ? layer.map { EQMath.layerCurve($0, freqs: freqs) } : nil
+            // La curva propia de la capa: con varias capas, o en Pen (las anclas van sobre ella).
+            let layerCurve: [Double]? = (layers.count > 1 || editor.group != .all || mode == .pen) ? layer.map { EQMath.layerCurve($0, freqs: freqs) } : nil
             let selected = selectedBand
             let bandCurve = selected.map { EQMath.bandCurve($0, freqs: freqs) }
             let power = store.settings.enabled ? 1.0 : 0.25
@@ -81,8 +82,14 @@ struct EqGraphView: View {
 
                 // Capa actual (si hay varias) y campana del punto elegido.
                 if let lc = layerCurve {
-                    ctx.stroke(curvePath(lc, size), with: .color(Theme.ink.opacity(0.35)),
-                               style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    if mode == .pen {
+                        // Línea del dibujo (sin preamp): las anclas quedan encima de ella.
+                        ctx.stroke(curvePath(lc, size), with: .color(Theme.ink.opacity(0.7)),
+                                   style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    } else {
+                        ctx.stroke(curvePath(lc, size), with: .color(Theme.ink.opacity(0.35)),
+                                   style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    }
                 }
                 if let bc = bandCurve {
                     ctx.stroke(curvePath(bc, size), with: .color(Theme.ink.opacity(0.55)),
