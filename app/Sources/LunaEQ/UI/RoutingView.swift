@@ -116,8 +116,8 @@ struct RoutingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(L("Apps", "Apps")).font(Theme.font(22, .semibold)).foregroundStyle(Theme.ink)
-                    InfoDot(text: L("Cada app puede tener su propio perfil, en todos los dispositivos o solo en el actual. Excluir hace que la app suene directo, sin EQ ni delay (para juegos de ritmo).",
-                                    "Each app can have its own profile, on all devices or only on the current one. Exclude makes the app play direct, with no EQ or delay (for rhythm games)."))
+                    InfoDot(text: L("Elige el perfil de cada app. En ⋯ están las opciones extra: perfil solo en este dispositivo, modo juego (sin EQ ni delay) y editar.",
+                                    "Pick each app's profile. ⋯ has the extras: profile only on this device, game mode (no EQ or delay) and edit."))
                     Spacer()
                     Button { audio.refreshApps() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain)
                 }
@@ -134,55 +134,18 @@ struct RoutingView: View {
     }
 
     private func appRow(_ app: AppAudio) -> some View {
-        let rule = store.settings.apps[app.bundleID]
-        let uid = audio.device?.uid
-        return HStack(spacing: 12) {
-            if let icon = AppInfo.icon(app.bundleID) {
-                Image(nsImage: icon).resizable().frame(width: 32, height: 32)
-            } else {
-                Image(systemName: "app").frame(width: 32, height: 32)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(app.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.ink)
-                    if app.isPlaying { Circle().fill(accent).frame(width: 7, height: 7).help(L("Sonando", "Playing")) }
-                }
-                Text(rule?.excluded == true ? L("Excluida: suena directo", "Excluded: plays direct")
-                     : L("Suena con", "Plays with") + " «\(audio.profileName(forApp: app.bundleID))»")
-                    .font(Theme.font(12)).foregroundStyle(Theme.soft)
+        HStack(spacing: 14) {
+            AppIconView(bundleID: app.bundleID, size: 34)
+            Text(app.name).font(Theme.font(17, .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            if app.isPlaying {
+                Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
+                    .help(L("Sonando ahora", "Playing now"))
             }
             Spacer()
-            if rule?.excluded != true {
-                profileMenu(current: rule?.profile, defaultLabel: L("Como el dispositivo", "Same as device")) {
-                    store.assign($0, toApp: app.bundleID, name: app.name)
-                }
-                if let uid, let dname = audio.device?.name {
-                    profileMenu(current: rule?.perDevice[uid], defaultLabel: L("En \(dname): igual", "On \(dname): same")) {
-                        store.assign($0, toApp: app.bundleID, name: app.name, onlyDevice: uid)
-                    }
-                    .help(L("Perfil solo cuando suena por \(dname)", "Profile only when playing through \(dname)"))
-                }
-                Button {
-                    let name = audio.profileName(forApp: app.bundleID)
-                    if rule?.profile == nil, rule?.perDevice[uid ?? ""] == nil {
-                        store.assign(name, toApp: app.bundleID, name: app.name)
-                    }
-                    store.select(name)
-                    editor.target = .app(bundleID: app.bundleID, name: app.name)
-                    editor.layerIndex = 0
-                    editor.selectedBand = 0
-                    editor.tab = .equalizer
-                } label: { Text(L("Editar", "Edit")) }
-                    .buttonStyle(PillButtonStyle())
-            }
-            Toggle(isOn: Binding(get: { rule?.excluded == true },
-                                 set: { store.setExcluded($0, app: app.bundleID, name: app.name) })) {
-                Label(L("Excluir", "Exclude"), systemImage: "gamecontroller")
-            }
-            .toggleStyle(.button)
-            .help(L("Modo juego: la app suena sin EQ y sin delay añadido.", "Game mode: the app plays with no EQ and no added delay."))
+            AppProfileMenu(app: app)
+            AppMoreMenu(app: app)
         }
-        .font(Theme.font(14))
+        .padding(.vertical, 4)
     }
 
     // MARK: - Dispositivos conocidos

@@ -151,6 +151,8 @@ struct AudioProcess: Identifiable, Equatable {
         if let app = NSRunningApplication(processIdentifier: pid), let b = app.bundleIdentifier, !b.contains(".helper") {
             return b
         }
+        // Safari y Mail suenan desde procesos de WebKit: se agrupan bajo Safari.
+        if bundleID.hasPrefix("com.apple.WebKit") { return "com.apple.Safari" }
         for suffix in [".helper", ".Helper"] {
             if let r = bundleID.range(of: suffix) { return String(bundleID[..<r.lowerBound]) }
         }
@@ -170,6 +172,16 @@ struct AudioProcess: Identifiable, Equatable {
 
 /// Nombre e ícono de una app a partir de su bundle ID.
 enum AppInfo {
+    /// ¿Es una app que el usuario reconoce (tiene un .app instalado)?
+    /// Las de /Applications, ~/Applications y /System/Applications (Música, Safari…);
+    /// no los servicios de /System/Library, que también son .app pero el usuario no abre.
+    static func isUserApp(_ bundleID: String) -> Bool {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return false }
+        let path = url.path
+        // Safari puede estar en /System/Cryptexes/App/System/Applications: basta con «/Applications/».
+        return path.contains("/Applications/") && !path.hasPrefix("/System/Library/")
+    }
+
     static func name(_ bundleID: String) -> String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")

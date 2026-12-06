@@ -32,6 +32,7 @@ struct LunaEQApp: App {
             MenuBarView()
                 .environment(store)
                 .environment(audio)
+                .environment(editor)
         } label: {
             Image(systemName: store.settings.enabled ? "moon.fill" : "moon")
         }

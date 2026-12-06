@@ -19,11 +19,11 @@ Ecualiza todo lo que suena en el Mac, cambia de perfil solo según el dispositiv
 | Preamp, volumen extra y limitador | Preamp ±20 dB (se pone rojo si satura), volumen extra 0–20 dB y limitador suave. |
 | Perfiles | Los de fábrica de Luna Player, más los tuyos. Auto-save, duplicar, renombrar, importar y exportar en JSON. |
 | Perfil por dispositivo | Al cambiar a audífonos, DAC o parlantes, se pone su perfil. |
-| Perfil por app | Cada app con su perfil, en todos los dispositivos o solo en uno. |
+| Perfil por app | Lista simple por nombre de app con su perfil. En ⋯: perfil solo en un dispositivo, modo juego, editar y restablecer. |
 | Modo juego | Apps excluidas: suenan directo, sin EQ y sin delay añadido. Perfil «Juegos: pasos» de fábrica. |
 | 5.1 / 7.1 | Hasta 8 canales; el centro y los traseros pueden tener capas propias. |
 | AutoEQ | Importa archivos `ParametricEQ.txt` de [AutoEq](https://github.com/jaakkopasanen/AutoEq). |
-| Barra de menú | Encendido, perfil y dispositivo sin abrir la ventana. |
+| Barra de menú | Ícono de luna con ajustes rápidos: encendido, dispositivo y delay, curva actual, perfiles en un toque, preamp y perfil de las apps que suenan. |
 | Abrir al iniciar sesión | En Dispositivos y apps → General. |
 | Idiomas | Español e inglés (según el idioma del sistema). |
 

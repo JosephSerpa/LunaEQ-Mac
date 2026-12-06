@@ -225,6 +225,8 @@ final class AudioController {
         var byApp: [String: AppAudio] = [:]
         for p in AudioProcess.all() where p.objectID != ownProcess {
             let b = p.appBundleID
+            // Solo apps de verdad: los procesos internos del sistema no se muestran.
+            guard AppInfo.isUserApp(b) || store.settings.apps[b] != nil else { continue }
             var a = byApp[b] ?? AppAudio(bundleID: b, name: AppInfo.name(b), processes: [], isPlaying: false)
             a.processes.append(p.objectID)
             a.isPlaying = a.isPlaying || p.isPlaying

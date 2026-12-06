@@ -1,72 +1,144 @@
 import AppKit
 import SwiftUI
 
-/// Ventanita de la barra de menú: encendido, dispositivo, perfil y una mini curva.
+/// Menú de la barra superior (ícono de luna): ajustes rápidos sin abrir la ventana.
+/// Encendido, dispositivo y delay, curva actual, cambio de perfil con un toque,
+/// preamp y el perfil de las apps que están sonando.
 struct MenuBarView: View {
     @Environment(ProfileStore.self) private var store
     @Environment(AudioController.self) private var audio
+    @Environment(EditorState.self) private var editor
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let accent = Color(hexString: store.settings.accentHex)
+        let on = store.settings.enabled
         let profile = audio.currentProfile
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Luna EQ").font(Theme.title(24)).foregroundStyle(Theme.ink)
-                Spacer()
-                Toggle("", isOn: Binding(get: { store.settings.enabled }, set: { audio.setEnabled($0) }))
-                    .toggleStyle(.switch).labelsHidden().tint(accent)
+        VStack(alignment: .leading, spacing: 16) {
+            header(accent: accent, on: on)
+
+            // Curva que suena ahora, con el nombre del perfil encima.
+            ZStack(alignment: .topLeading) {
+                MiniCurve(profile: profile, accent: accent, on: on)
+                    .frame(height: 78)
+                    .padding(.top, 14)
+                Text(profile.name.uppercased())
+                    .font(Theme.font(12, .semibold)).foregroundStyle(accent)
+                    .padding(.horizontal, 12).padding(.top, 8)
             }
-            HStack(spacing: 8) {
-                Image(systemName: audio.device?.symbol ?? "speaker.slash").foregroundStyle(accent)
-                Text(audio.device?.name ?? "—").font(Theme.font(14, .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Spacer()
-                if audio.running {
-                    Text(String(format: "≈ %.1f ms", audio.latencyMs)).font(Theme.font(12)).foregroundStyle(Theme.soft)
-                }
-            }
-            MiniCurve(profile: profile, accent: accent, on: store.settings.enabled)
-                .frame(height: 64)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.cardStroke, lineWidth: 1))
+
             if let d = audio.device {
-                Menu {
-                    Button(L("Global", "Global") + " (\(store.settings.globalProfile))") { store.assign(nil, toDevice: d.uid, name: d.name) }
-                    Divider()
+                section(L("Perfil para \(d.name)", "Profile for \(d.name)"))
+                FlowLayout(spacing: 8) {
                     ForEach(store.profiles) { p in
-                        Button(p.name) { store.assign(p.name, toDevice: d.uid, name: d.name) }
+                        let active = p.name == profile.name
+                        Text(p.name)
+                            .font(Theme.font(13, active ? .semibold : .regular))
+                            .foregroundStyle(active ? Theme.dark : Theme.ink)
+                            .padding(.horizontal, 12).frame(height: 28)
+                            .background(Capsule().fill(active ? accent : Color.white.opacity(0.06)))
+                            .overlay(Capsule().stroke(active ? .clear : Theme.cardStroke, lineWidth: 1))
+                            .contentShape(Capsule())
+                            .onTapGesture { store.assign(p.name, toDevice: d.uid, name: d.name) }
                     }
-                } label: {
-                    HStack {
-                        Text(L("Perfil", "Profile")).foregroundStyle(Theme.soft)
-                        Text(profile.name).foregroundStyle(accent).fontWeight(.semibold)
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                    }
-                    .font(Theme.font(15))
-                    .padding(.horizontal, 14).frame(height: 40)
-                    .background(Capsule().fill(Color.white.opacity(0.06)))
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .opacity(on ? 1 : 0.5)
+
+                HStack {
+                    section("Preamp")
+                    Spacer()
+                    Text(formatDb(profile.preampDb)).font(Theme.font(13, .medium)).foregroundStyle(accent).monospacedDigit()
+                }
+                LunaSlider(value: Binding(get: { profile.preampDb }, set: { v in
+                    var p = profile
+                    p.preampDb = v
+                    store.update(p)
+                }), range: -20...20, centered: true, step: 0.5)
+                .opacity(on ? 1 : 0.5)
             }
+
+            let playing = audio.apps.filter(\.isPlaying)
+            if !playing.isEmpty {
+                section(L("Sonando ahora", "Playing now"))
+                VStack(spacing: 8) {
+                    ForEach(playing.prefix(4)) { app in
+                        HStack(spacing: 10) {
+                            AppIconView(bundleID: app.bundleID, size: 22)
+                            Text(app.name).font(Theme.font(14, .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Spacer()
+                            AppProfileMenu(app: app, compact: true)
+                        }
+                    }
+                }
+            }
+
             if let err = audio.errorMessage {
-                Text(err).font(Theme.font(12)).foregroundStyle(Theme.overload)
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(Theme.font(12)).foregroundStyle(Theme.overload)
             }
-            HStack {
-                Button(L("Abrir Luna EQ", "Open Luna EQ")) {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                .buttonStyle(PillButtonStyle())
+
+            Divider().overlay(Theme.cardStroke)
+            HStack(spacing: 8) {
+                Button {
+                    editor.tab = .equalizer
+                    openMain()
+                } label: { Label(L("Ecualizador", "Equalizer"), systemImage: "slider.horizontal.3") }
+                    .buttonStyle(PillButtonStyle())
+                Button {
+                    editor.tab = .routing
+                    openMain()
+                } label: { Label(L("Ajustes", "Settings"), systemImage: "gearshape") }
+                    .buttonStyle(PillButtonStyle())
                 Spacer()
-                Button(L("Salir", "Quit")) { NSApp.terminate(nil) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.soft).font(Theme.font(14))
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power.circle") }
+                    .buttonStyle(.plain).font(.system(size: 18)).foregroundStyle(Theme.soft)
+                    .help(L("Salir de Luna EQ", "Quit Luna EQ"))
             }
         }
         .padding(18)
-        .frame(width: 320)
+        .frame(width: 350)
         .background(Theme.background)
         .environment(\.accent, accent)
         .preferredColorScheme(.dark)
+    }
+
+    private func header(accent: Color, on: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(on ? Theme.dark : Theme.soft)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(on ? accent : Color.white.opacity(0.08)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Luna EQ").font(Theme.title(22)).foregroundStyle(Theme.ink)
+                HStack(spacing: 5) {
+                    Image(systemName: audio.device?.symbol ?? "speaker.slash")
+                    Text(statusLine(on: on)).lineLimit(1)
+                }
+                .font(Theme.font(12)).foregroundStyle(Theme.soft)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(get: { on }, set: { audio.setEnabled($0) }))
+                .toggleStyle(.switch).labelsHidden().tint(accent)
+        }
+    }
+
+    private func statusLine(on: Bool) -> String {
+        let name = audio.device?.name ?? L("Sin salida", "No output")
+        guard on else { return name + " · " + L("apagado", "off") }
+        guard audio.running else { return name }
+        return name + String(format: " · %.1f ms", audio.latencyMs)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(Theme.font(13, .semibold)).foregroundStyle(Theme.soft)
+    }
+
+    private func openMain() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
@@ -77,20 +149,26 @@ struct MiniCurve: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let freqs = EQMath.logFreqs(80)
+            let freqs = EQMath.logFreqs(90)
             let c = EQMath.profileCurve(profile, freqs: freqs)
             let mid = size.height / 2
-            var p = Path()
+            var line = Path()
             for (i, v) in c.enumerated() {
                 let pt = CGPoint(x: CGFloat(i) / CGFloat(c.count - 1) * size.width,
                                  y: mid - CGFloat(min(max(v, -20), 20) / 20) * (mid - 6) * (on ? 1 : 0.25))
-                if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
             }
+            var fill = line
+            fill.addLine(to: CGPoint(x: size.width, y: mid))
+            fill.addLine(to: CGPoint(x: 0, y: mid))
+            fill.closeSubpath()
+            ctx.fill(fill, with: .linearGradient(Gradient(colors: [accent.opacity(on ? 0.4 : 0.12), accent.opacity(0.02)]),
+                                                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
             var zero = Path()
             zero.move(to: CGPoint(x: 0, y: mid))
             zero.addLine(to: CGPoint(x: size.width, y: mid))
-            ctx.stroke(zero, with: .color(Theme.ink.opacity(0.2)), lineWidth: 1)
-            ctx.stroke(p, with: .color(accent.opacity(on ? 1 : 0.4)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            ctx.stroke(zero, with: .color(Theme.ink.opacity(0.18)), lineWidth: 1)
+            ctx.stroke(line, with: .color(accent.opacity(on ? 1 : 0.4)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         }
     }
 }
