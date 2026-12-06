@@ -11,3 +11,4 @@ run-direct.log
 .build-request
 .install-run
 .debug-run
+.stats-only

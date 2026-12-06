@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 @main
@@ -23,6 +24,12 @@ struct LunaEQApp: App {
                 .frame(minWidth: 1100, minHeight: 720)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     store.saveNow()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+                    // Al cerrar la ventana, la memoria de la interfaz se devuelve a macOS.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        malloc_zone_pressure_relief(nil, 0)
+                    }
                 }
         }
         .windowStyle(.hiddenTitleBar)

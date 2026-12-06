@@ -14,6 +14,17 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
+# Solo medir consumo (lo usa Claude con el bucle): RAM y CPU de Luna EQ, sin compilar.
+if [ -f .stats-only ]; then
+  rm -f .stats-only
+  PID="$(pgrep -x LunaEQ | head -1)"
+  [ -z "$PID" ] && { echo "Luna EQ no está corriendo"; exit 0; }
+  echo "▸ ps"; ps -o pid,rss,%cpu,%mem,etime -p "$PID"
+  echo "▸ footprint"; footprint "$PID" 2>&1 | grep -E 'Footprint|phys_footprint|TOTAL' | head -5
+  echo "▸ top (3 muestras)"; top -l 3 -s 2 -pid "$PID" -stats pid,cpu,mem,threads 2>&1 | grep -E "^ *$PID" 
+  exit 0
+fi
+
 echo "▸ Entorno"
 echo "  xcode-select: $(xcode-select -p 2>&1)"
 ls /Applications 2>/dev/null | grep -i xcode | sed 's/^/  app: /' || true

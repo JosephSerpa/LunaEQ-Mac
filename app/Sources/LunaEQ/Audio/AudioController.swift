@@ -57,7 +57,7 @@ final class AudioController {
         })
         refreshApps()
         rebuild(reason: "start")
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
     }
@@ -237,16 +237,29 @@ final class AudioController {
             byApp[b] = AppAudio(bundleID: b, name: rule.displayName.isEmpty ? AppInfo.name(b) : rule.displayName,
                                 processes: [], isPlaying: false)
         }
-        apps = byApp.values.sorted { ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased()) }
+        let sorted = byApp.values.sorted { ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased()) }
+        if sorted != apps { apps = sorted }
     }
 
+    private var tickCount = 0
+
+    /// Medidor y lista de apps. Solo trabaja si hay algo a la vista (ventana o menú abiertos):
+    /// con todo cerrado, el audio sigue igual pero la app no gasta CPU en la interfaz.
     private func tick() {
-        guard running else { peakDb = -120; return }
+        // La ventanita del ícono en la barra (NSStatusBarWindow) siempre está visible: no cuenta.
+        guard NSApp.windows.contains(where: {
+            $0.isVisible && $0.alphaValue > 0 && !String(describing: type(of: $0)).contains("StatusBar")
+        }) else { return }
+        tickCount &+= 1
         var peak: Float = -120
-        for e in engines.values { peak = max(peak, e.takePeakDb()) }
-        peakDb = peak
-        // Algunas apps solo marcan "reproduciendo" sin cambiar la lista de procesos.
-        if Int(Date().timeIntervalSince1970 * 10) % 20 == 0 { refreshApps() }
+        if running {
+            for e in engines.values { peak = max(peak, e.takePeakDb()) }
+        }
+        // Solo se avisa a la pantalla si el cambio se nota (o cruza el aviso de saturación).
+        let clipNow = peak > -0.3, clipBefore = peakDb > -0.3
+        if abs(peak - peakDb) >= 1 || clipNow != clipBefore { peakDb = peak }
+        // Algunas apps solo marcan "reproduciendo" sin cambiar la lista de procesos: cada 4 s.
+        if tickCount % 20 == 0 { refreshApps() }
     }
 
     func setEnabled(_ on: Bool) {

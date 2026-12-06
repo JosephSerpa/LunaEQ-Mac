@@ -170,27 +170,52 @@ struct AudioProcess: Identifiable, Equatable {
     }
 }
 
-/// Nombre e ícono de una app a partir de su bundle ID.
+/// Nombre e ícono de una app a partir de su bundle ID. Se guardan en memoria:
+/// buscarlos en disco cada vez que se refresca la lista gasta CPU.
+@MainActor
 enum AppInfo {
-    /// ¿Es una app que el usuario reconoce (tiene un .app instalado)?
+    private static var urls: [String: URL?] = [:]
+    private static var names: [String: String] = [:]
+    private static var icons: [String: NSImage] = [:]
+
+    private static func url(_ bundleID: String) -> URL? {
+        if let cached = urls[bundleID] { return cached }
+        let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        urls[bundleID] = u
+        return u
+    }
+
     /// Las de /Applications, ~/Applications y /System/Applications (Música, Safari…);
     /// no los servicios de /System/Library, que también son .app pero el usuario no abre.
     static func isUserApp(_ bundleID: String) -> Bool {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return false }
-        let path = url.path
+        guard let path = url(bundleID)?.path else { return false }
         // Safari puede estar en /System/Cryptexes/App/System/Applications: basta con «/Applications/».
         return path.contains("/Applications/") && !path.hasPrefix("/System/Library/")
     }
 
     static func name(_ bundleID: String) -> String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-        }
-        return bundleID
+        if let n = names[bundleID] { return n }
+        let n = url(bundleID).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
+        names[bundleID] = n
+        return n
     }
 
+    /// Ícono reducido a 64×64 (el original trae versiones de hasta 1024 px).
     static func icon(_ bundleID: String) -> NSImage? {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return NSWorkspace.shared.icon(forFile: url.path)
+        if let i = icons[bundleID] { return i }
+        guard let u = url(bundleID) else { return nil }
+        let full = NSWorkspace.shared.icon(forFile: u.path)
+        let size = NSSize(width: 64, height: 64)
+        let small = NSImage(size: size, flipped: false) { rect in
+            full.draw(in: rect)
+            return true
+        }
+        // Se dibuja una vez y se guarda solo el resultado.
+        if let rep = small.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let img = NSImage(cgImage: rep, size: size)
+            icons[bundleID] = img
+            return img
+        }
+        return full
     }
 }
