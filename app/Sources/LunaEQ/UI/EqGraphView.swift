@@ -354,7 +354,7 @@ struct EqGraphView: View {
                     if !a[i].corner { a[i].slope = PenMath.autoSlope(a, i) }
                 }
             }
-        case .handle?:
+        case .handle?, .band?:
             break
         case nil:
             guard layer.anchors.count < 32 else { return }
