@@ -86,16 +86,19 @@ struct Layer: Codable, Equatable, Identifiable {
     var opacity: Double = 1
     var kind: LayerKind = .parametric
     var bands: [Band] = []
-    /// Modo Pen: puntos [frecuencia Hz, ganancia dB], ordenados por frecuencia.
+    /// Modo Pen: anclas que edita el usuario (frecuencia, ganancia, inclinación, suave/esquina).
+    var anchors: [PenAnchor] = []
+    /// Modo Pen: curva densa [frecuencia Hz, ganancia dB] calculada desde las anclas. Es lo que lee el motor.
     var points: [[Double]] = []
 
-    enum CodingKeys: String, CodingKey { case name, enabled, blend, opacity, kind, bands, points }
+    enum CodingKeys: String, CodingKey { case name, enabled, blend, opacity, kind, bands, anchors, points }
 
-    init(name: String, kind: LayerKind = .parametric, bands: [Band] = [], points: [[Double]] = []) {
+    init(name: String, kind: LayerKind = .parametric, bands: [Band] = [], anchors: [PenAnchor] = []) {
         self.name = name
         self.kind = kind
         self.bands = bands
-        self.points = points
+        self.anchors = anchors
+        if kind == .pen { syncPen() }
     }
 
     init(from decoder: Decoder) throws {
@@ -106,7 +109,13 @@ struct Layer: Codable, Equatable, Identifiable {
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 1
         kind = try c.decodeIfPresent(LayerKind.self, forKey: .kind) ?? .parametric
         bands = try c.decodeIfPresent([Band].self, forKey: .bands) ?? []
+        anchors = try c.decodeIfPresent([PenAnchor].self, forKey: .anchors) ?? []
         points = try c.decodeIfPresent([[Double]].self, forKey: .points) ?? []
+        // Capas Pen de la versión anterior (trazo a mano): se convierten en anclas.
+        if kind == .pen && anchors.isEmpty && !points.isEmpty {
+            anchors = PenMath.anchors(fromPoints: points)
+            syncPen()
+        }
     }
 }
 

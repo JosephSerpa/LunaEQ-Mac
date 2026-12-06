@@ -118,9 +118,9 @@ struct TopBar: View {
                 get: { layer?.kind == .pen ? .pen : .parametric },
                 set: { setMode($0) })) { $0 == .parametric ? "Parametric" : "Pen" }
                 .frame(width: 280)
-            InfoDot(text: L("Parametric: puntos con tipo, frecuencia, ganancia y Q. Pen: dibujas la curva a mano. Al cambiar, el sonido se conserva.",
-                            "Parametric: points with type, frequency, gain and Q. Pen: draw the curve by hand. Switching keeps the sound."))
-            RoundButton(symbol: "minus", help: L("Quitar el punto elegido", "Remove the selected point")) { removeBand() }
+            InfoDot(text: L("Parametric: puntos con tipo, frecuencia, ganancia y Q. Pen: anclas unidas por una curva, como la pluma de Illustrator. Al cambiar, el sonido se conserva.",
+                            "Parametric: points with type, frequency, gain and Q. Pen: anchors joined by a curve, like Illustrator's pen tool. Switching keeps the sound."))
+            RoundButton(symbol: "minus", help: L("Quitar el punto elegido (en Pen, el ancla)", "Remove the selected point (in Pen, the anchor)")) { removeBand() }
             RoundButton(symbol: "plus", filled: true, help: L("Agregar un punto en el hueco más grande", "Add a point in the biggest gap")) { addBand() }
             Spacer()
             if store.unsaved != nil {
@@ -229,14 +229,12 @@ struct TopBar: View {
             var ls = p.layers(for: editor.group)
             switch (layer.kind, mode) {
             case (.parametric, .pen):
-                // Se muestrea la curva actual: suena igual, pero ahora se puede dibujar encima.
-                let fs = EQMath.logFreqs(40)
-                let c = EQMath.layerCurve(layer, freqs: fs)
-                ls[idx].points = zip(fs, c).map { [$0.0.rounded(), ($0.1 * 10).rounded() / 10] }
+                // Anclas que siguen la curva actual: suena igual, pero ahora se edita con la pluma.
+                ls[idx].anchors = PenMath.anchors(following: { EQMath.layerCurve(layer, freqs: $0) })
                 ls[idx].kind = .pen
+                ls[idx].syncPen()
             case (.pen, .parametric):
                 ls[idx].bands = EQMath.fitLayer(layer, maxFilters: 12)
-                ls[idx].points = []
                 ls[idx].kind = .parametric
             default:
                 break
@@ -248,8 +246,10 @@ struct TopBar: View {
 
     /// Agrega un punto en el hueco más grande de la curva (como Luna Player).
     private func addBand() {
-        guard let layer, layer.kind == .parametric, layer.bands.count < EditorState.maxBands else { return }
-        let sorted = (layer.bands.map(\.freq) + [EQMath.minHz, EQMath.maxHz]).sorted()
+        guard let layer else { return }
+        let freqs = layer.kind == .pen ? layer.anchors.map(\.freq) : layer.bands.map(\.freq)
+        guard freqs.count < (layer.kind == .pen ? 32 : EditorState.maxBands) else { return }
+        let sorted = (freqs + [EQMath.minHz, EQMath.maxHz]).sorted()
         var best = 1000.0, gap = -1.0
         for i in 0..<(sorted.count - 1) {
             let g = log(sorted[i + 1] / sorted[i])
@@ -257,20 +257,44 @@ struct TopBar: View {
         }
         let f = best < 1000 ? best.rounded() : (best / 10).rounded() * 10
         let idx = layerIdx
+        var selected = 0
         store.edit { p in
             var ls = p.layers(for: editor.group)
-            ls[idx].bands.append(Band(freq: f))
+            if layer.kind == .pen {
+                // El ancla nueva cae sobre la curva actual: no cambia el sonido hasta que la muevas.
+                let new = PenAnchor(freq: f, gain: (PenMath.value(PenMath.sorted(ls[idx].anchors), at: f) * 10).rounded() / 10)
+                ls[idx].anchors.append(new)
+                ls[idx].syncPen()
+                if let i = ls[idx].anchors.firstIndex(where: { $0.id == new.id }) {
+                    ls[idx].anchors[i].slope = PenMath.autoSlope(ls[idx].anchors, i)
+                    selected = i
+                }
+                ls[idx].syncPen()
+            } else {
+                ls[idx].bands.append(Band(freq: f))
+                selected = ls[idx].bands.count - 1
+            }
             p.setLayers(ls, for: editor.group)
         }
-        editor.selectedBand = layer.bands.count
+        editor.selectedBand = selected
     }
 
     private func removeBand() {
-        guard let layer, layer.kind == .parametric, layer.bands.indices.contains(editor.selectedBand) else { return }
+        guard let layer else { return }
         let i = editor.selectedBand, idx = layerIdx
+        if layer.kind == .pen {
+            guard layer.anchors.indices.contains(i) else { return }
+        } else {
+            guard layer.bands.indices.contains(i) else { return }
+        }
         store.edit { p in
             var ls = p.layers(for: editor.group)
-            ls[idx].bands.remove(at: i)
+            if layer.kind == .pen {
+                ls[idx].anchors.remove(at: i)
+                ls[idx].syncPen()
+            } else {
+                ls[idx].bands.remove(at: i)
+            }
             p.setLayers(ls, for: editor.group)
         }
         editor.selectedBand = max(0, i - 1)
@@ -302,7 +326,7 @@ struct LayersStrip: View {
             }
             Menu {
                 Button(L("Capa con puntos", "Point layer")) { add(.parametric) }
-                Button(L("Capa dibujada (Pen)", "Drawn layer (Pen)")) { add(.pen) }
+                Button(L("Capa con pluma (Pen)", "Pen layer")) { add(.pen) }
                 Button(L("Importar AutoEQ…", "Import AutoEQ…")) { Importers.autoEq(store: store, editor: editor) }
             } label: {
                 Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
@@ -352,7 +376,7 @@ struct LayersStrip: View {
             Button(L("Renombrar…", "Rename…")) { newName = l.name; renamingIndex = i }
             Button(L("Duplicar", "Duplicate")) {
                 update { ls in
-                    var copy = Layer(name: l.name + " 2", kind: l.kind, bands: l.bands, points: l.points)
+                    var copy = Layer(name: l.name + " 2", kind: l.kind, bands: l.bands, anchors: l.anchors)
                     copy.blend = l.blend
                     copy.opacity = l.opacity
                     ls.insert(copy, at: i + 1)
@@ -376,7 +400,8 @@ struct LayersStrip: View {
     private func add(_ kind: LayerKind) {
         update { ls in
             ls.append(Layer(name: L("Capa", "Layer") + " \(ls.count + 1)", kind: kind,
-                            bands: kind == .parametric ? [Band(freq: 1000)] : []))
+                            bands: kind == .parametric ? [Band(freq: 1000)] : [],
+                            anchors: kind == .pen ? Profile.defaultFreqs.map { PenAnchor(freq: $0, gain: 0) } : []))
         }
         editor.layerIndex = store.editing.layers(for: editor.group).count - 1
         editor.selectedBand = 0

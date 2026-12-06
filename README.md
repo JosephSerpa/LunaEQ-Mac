@@ -1,3 +1,5 @@
+<p align="center"><img src="app/Resources/Icon/AppIcon-1024.png" width="160" alt="Ícono de Luna EQ"></p>
+
 # Luna EQ para Mac
 
 Ecualizador de sistema para macOS con el estilo y la forma de usar de [Luna Player](https://github.com/JosephSerpa/LunaPlayer).
@@ -11,8 +13,8 @@ Ecualiza todo lo que suena en el Mac, cambia de perfil solo según el dispositiv
 
 | Función | Detalle |
 | --- | --- |
-| EQ paramétrico | Hasta 16 puntos por capa: campana, low/high shelf, paso bajo/alto/banda y notch. Ganancia ±20 dB, Q 0,3–8. Misma matemática que Luna Player. |
-| Modo Pen | Dibujas la curva a mano. Se convierte en biquads (ajuste por mínimos cuadrados), así que tampoco añade delay. |
+| EQ paramétrico | Hasta 16 puntos por capa: campana, low/high shelf, paso bajo/alto/banda y notch, cada uno con su dibujo en el selector. Ganancia ±20 dB, Q 0,3–8. Misma matemática que Luna Player. |
+| Modo Pen | Como la pluma de Illustrator: clic para poner anclas, arrastrarlas, manejadores para la inclinación y puntos suaves o en esquina (Opción+clic). Se convierte en biquads, así que tampoco añade delay. |
 | Capas | Varias capas con Sumar, Restar, Multiplicar o Encima, y opacidad. Sumar y Restar son exactas; las otras se ajustan con filtros. |
 | Preamp, volumen extra y limitador | Preamp ±20 dB (se pone rojo si satura), volumen extra 0–20 dB y limitador suave. |
 | Perfiles | Los de fábrica de Luna Player, más los tuyos. Auto-save, duplicar, renombrar, importar y exportar en JSON. |
@@ -22,14 +24,15 @@ Ecualiza todo lo que suena en el Mac, cambia de perfil solo según el dispositiv
 | 5.1 / 7.1 | Hasta 8 canales; el centro y los traseros pueden tener capas propias. |
 | AutoEQ | Importa archivos `ParametricEQ.txt` de [AutoEq](https://github.com/jaakkopasanen/AutoEq). |
 | Barra de menú | Encendido, perfil y dispositivo sin abrir la ventana. |
+| Abrir al iniciar sesión | En Dispositivos y apps → General. |
 | Idiomas | Español e inglés (según el idioma del sistema). |
 
 **Prioridad de perfiles:** app en este dispositivo → app → dispositivo → global.
 
 ## Requisitos
 
-- Mac con Apple Silicon y macOS 15 o posterior.
-- Xcode o las Command Line Tools: `xcode-select --install`
+- Mac con Apple Silicon y macOS 15 o posterior (probada en macOS 27.2).
+- Las Command Line Tools: `xcode-select --install`
 - Rust: <https://rustup.rs>
 
 ## Compilar
@@ -37,9 +40,11 @@ Ecualiza todo lo que suena en el Mac, cambia de perfil solo según el dispositiv
 ```bash
 git clone https://github.com/JosephSerpa/LunaEQ-Mac.git
 cd LunaEQ-Mac
-./scripts/build.sh
-open "build/Luna EQ.app"
+./scripts/build.sh --install
 ```
+
+Con `--install` la app se copia a `~/Applications/Luna EQ.app` y se abre. Sin esa opción queda en `build/Luna EQ.app`.
+No hace falta Xcode completo: bastan las Command Line Tools (`xcode-select --install`) y Rust.
 
 La primera vez macOS pide permiso para capturar el audio del sistema. Si no aparece o no se oye nada:
 **Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema → activa Luna EQ.**
@@ -109,8 +114,8 @@ En un servidor x86 el motor usa 0,34 % de un núcleo con 8 filtros en estéreo a
 
 ## Estado
 
-Versión 0.1. El motor está probado; la parte de Core Audio y la UI hay que validarlas en el Mac (fase 0 del plan):
-medir el delay real, revisar que no haya clics al cambiar de dispositivo y confirmar el orden de los búferes de los taps en el IOProc.
+Versión 0.2, probada en un Mac mini con macOS 27.2. El delay añadido medido es de 5,8 ms con búfer de 256 a 44,1 kHz
+(la latencia propia de un dispositivo Bluetooth no cuenta: existe igual sin Luna EQ).
 
 ## Licencia
 

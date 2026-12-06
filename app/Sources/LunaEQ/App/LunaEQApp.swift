@@ -33,7 +33,7 @@ struct LunaEQApp: App {
                 .environment(store)
                 .environment(audio)
         } label: {
-            Image(systemName: store.settings.enabled ? "slider.vertical.3" : "speaker.wave.2")
+            Image(systemName: store.settings.enabled ? "moon.fill" : "moon")
         }
         .menuBarExtraStyle(.window)
     }

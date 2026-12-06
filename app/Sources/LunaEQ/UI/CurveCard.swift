@@ -74,32 +74,13 @@ struct CurveCard: View {
                 .buttonStyle(PillButtonStyle())
             }
 
-            Menu {
-                ForEach(FilterType.allCases) { t in
-                    Button(t.label) {
-                        let i = editor.selectedBand
-                        updateLayer { l in
-                            l.bands[i].type = t
-                            l.bands[i].q = t.defaultQ
-                        }
-                    }
+            TypePicker(selection: b.type) { t in
+                let i = editor.selectedBand
+                updateLayer { l in
+                    l.bands[i].type = t
+                    l.bands[i].q = t.defaultQ
                 }
-            } label: {
-                HStack {
-                    Text(L("Tipo", "Type")).foregroundStyle(Theme.soft)
-                    Text(b.type.label).foregroundStyle(accent).fontWeight(.semibold)
-                    Spacer()
-                    FilterShape(type: b.type).stroke(Theme.ink, lineWidth: 2).frame(width: 56, height: 20)
-                    Image(systemName: "chevron.down").foregroundStyle(Theme.ink)
-                }
-                .font(Theme.font(17))
-                .padding(.horizontal, 18)
-                .frame(height: 52)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
-                .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
 
             labeled(L("Frecuencia", "Frequency"), formatHz(b.freq),
                     info: L("Dónde actúa el punto, de 20 Hz (graves) a 20 kHz (agudos).", "Where the point acts, from 20 Hz (bass) to 20 kHz (treble).")) {
@@ -140,23 +121,87 @@ struct CurveCard: View {
 
     // MARK: - Pen
 
-    @ViewBuilder private func penSection(_ layer: Layer) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(L("Dibujo", "Drawing")).font(Theme.font(26, .semibold)).foregroundStyle(Theme.ink)
-            Text(L("\(layer.points.count) puntos · dibuja sobre la gráfica", "\(layer.points.count) points · draw on the graph"))
-                .font(Theme.font(15)).foregroundStyle(Theme.soft)
+    private func anchor(_ keyPath: WritableKeyPath<PenAnchor, Double>) -> Binding<Double> {
+        Binding(
+            get: {
+                guard let l = layer, l.anchors.indices.contains(editor.selectedBand) else { return 0 }
+                return l.anchors[editor.selectedBand][keyPath: keyPath]
+            },
+            set: { v in
+                guard let l = layer, l.anchors.indices.contains(editor.selectedBand) else { return }
+                let id = l.anchors[editor.selectedBand].id
+                updateAnchors(keep: id) { a in
+                    guard let i = a.firstIndex(where: { $0.id == id }) else { return }
+                    a[i][keyPath: keyPath] = v
+                    if keyPath == \PenAnchor.slope { a[i].corner = false }
+                }
+            })
+    }
+
+    private func updateAnchors(keep id: UUID? = nil, _ change: (inout [PenAnchor]) -> Void) {
+        var newIndex: Int?
+        updateLayer { l in
+            change(&l.anchors)
+            l.syncPen()
+            if let id { newIndex = l.anchors.firstIndex { $0.id == id } }
         }
-        Text(L("La curva dibujada se convierte en filtros IIR al sonar: no añade delay. La línea punteada rosa muestra lo que suena de verdad.",
-               "The drawn curve becomes IIR filters when playing: no added delay. The dotted pink line shows what actually plays."))
-            .font(Theme.font(13)).foregroundStyle(Theme.faint)
+        if let newIndex { editor.selectedBand = newIndex }
+    }
+
+    @ViewBuilder private func penSection(_ layer: Layer) -> some View {
+        if layer.anchors.indices.contains(editor.selectedBand) {
+            let a = layer.anchors[editor.selectedBand]
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Punto", "Point") + " \(editor.selectedBand + 1)").font(Theme.font(26, .semibold)).foregroundStyle(Theme.ink)
+                    Text("\(formatHz(a.freq)) · \(formatDb(a.gain))").font(Theme.font(16)).foregroundStyle(Theme.soft)
+                }
+                Spacer()
+                Button(L("Quitar", "Remove")) {
+                    let i = editor.selectedBand
+                    updateAnchors { $0.remove(at: i) }
+                    editor.selectedBand = max(0, i - 1)
+                }
+                .buttonStyle(PillButtonStyle())
+            }
+            HStack(spacing: 10) {
+                Text(L("Tipo de punto", "Point type")).font(Theme.font(18, .semibold)).foregroundStyle(Theme.ink)
+                InfoDot(text: L("Suave: la curva pasa redondeada y sus manejadores fijan la inclinación. Esquina: tramos rectos, sin manejadores. Atajo: Opción+clic en el punto.",
+                                "Smooth: the curve passes rounded and its handles set the slope. Corner: straight segments, no handles. Shortcut: Option-click the point."))
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                pointTypeChip(L("Suave", "Smooth"), corner: false, current: a.corner)
+                pointTypeChip(L("Esquina", "Corner"), corner: true, current: a.corner)
+            }
+            labeled(L("Frecuencia", "Frequency"), formatHz(a.freq), info: L("Mueve el punto a la izquierda (graves) o derecha (agudos).", "Moves the point left (bass) or right (treble).")) {
+                LunaSlider(value: anchor(\.freq), range: 20...20000, logarithmic: true)
+            }
+            labeled(L("Ganancia", "Gain"), formatDb(a.gain), info: L("Altura del punto. Doble clic en la barra para volver a 0.", "Height of the point. Double-click the bar to reset.")) {
+                LunaSlider(value: anchor(\.gain), range: -20...20, centered: true, step: 0.5)
+            }
+            labeled(L("Inclinación", "Slope"), a.corner ? "—" : String(format: "%+.1f dB/oct", a.slope),
+                    info: L("Hacia dónde apunta la curva al pasar por el punto. También arrastrando los manejadores o con la rueda.",
+                            "Which way the curve points as it passes. Also by dragging the handles or with the scroll wheel.")) {
+                LunaSlider(value: anchor(\.slope), range: -PenMath.maxSlope...PenMath.maxSlope, centered: true, step: 0.1, disabled: a.corner)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L("Sin puntos", "No points")).font(Theme.font(24, .semibold)).foregroundStyle(Theme.ink)
+                Text(L("Haz clic en la gráfica para poner un punto, como con la pluma de Illustrator.",
+                       "Click the graph to place a point, like Illustrator's pen tool."))
+                    .font(Theme.font(14)).foregroundStyle(Theme.soft)
+            }
+        }
+        Text(L("Clic en un hueco: nuevo punto · arrastra los manejadores: inclinación · Opción+clic: suave/esquina. Suena sin delay añadido (se convierte en filtros IIR).",
+               "Click empty space: new point · drag handles: slope · Option-click: smooth/corner. No added delay (it becomes IIR filters)."))
+            .font(Theme.font(12)).foregroundStyle(Theme.faint)
         HStack(spacing: 10) {
-            Button(L("Suavizar", "Smooth")) { updateLayer { $0.points = smooth($0.points) } }
-            Button(L("Borrar", "Clear")) { updateLayer { $0.points = [] } }
-            Button(L("Convertir a puntos", "Convert to points")) {
+            Button(L("Suavizar todo", "Smooth all")) { updateAnchors { $0 = PenMath.smoothAll($0) } }
+            Button(L("Convertir a Parametric", "Convert to Parametric")) {
                 updateLayer { l in
                     l.bands = EQMath.fitLayer(l, maxFilters: 12)
                     l.kind = .parametric
-                    l.points = []
                 }
                 editor.selectedBand = 0
             }
@@ -164,13 +209,27 @@ struct CurveCard: View {
         .buttonStyle(PillButtonStyle())
     }
 
-    private func smooth(_ pts: [[Double]]) -> [[Double]] {
-        guard pts.count > 2 else { return pts }
-        var out = pts
-        for i in 1..<(pts.count - 1) {
-            out[i][1] = (pts[i - 1][1] + 2 * pts[i][1] + pts[i + 1][1]) / 4
+    private func pointTypeChip(_ title: String, corner: Bool, current: Bool) -> some View {
+        let on = corner == current
+        return HStack(spacing: 8) {
+            PointTypeShape(corner: corner).stroke(on ? Theme.dark : Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .frame(width: 34, height: 16)
+            Text(title).font(Theme.font(14, on ? .semibold : .regular))
         }
-        return out
+        .foregroundStyle(on ? Theme.dark : Theme.soft)
+        .padding(.horizontal, 16).frame(height: 38)
+        .background(Capsule().fill(on ? accent : Color.white.opacity(0.04)))
+        .overlay(Capsule().stroke(on ? .clear : Theme.cardStroke, lineWidth: 1))
+        .contentShape(Capsule())
+        .onTapGesture {
+            guard let l = layer, l.anchors.indices.contains(editor.selectedBand) else { return }
+            let id = l.anchors[editor.selectedBand].id
+            updateAnchors(keep: id) { a in
+                guard let i = a.firstIndex(where: { $0.id == id }) else { return }
+                a[i].corner = corner
+                if !corner { a[i].slope = PenMath.autoSlope(a, i) }
+            }
+        }
     }
 
     // MARK: - Capa
@@ -224,7 +283,8 @@ struct CurveCard: View {
         store.edit { p in
             var ls = p.layers(for: editor.group)
             var l = Layer(name: L("Capa", "Layer") + " \(ls.count + 1)", kind: kind,
-                          bands: kind == .parametric ? [Band(freq: 1000)] : [])
+                          bands: kind == .parametric ? [Band(freq: 1000)] : [],
+                          anchors: kind == .pen ? Profile.defaultFreqs.map { PenAnchor(freq: $0, gain: 0) } : [])
             if editor.group != .all && ls.isEmpty { l.name = editor.group.label }
             ls.append(l)
             p.setLayers(ls, for: editor.group)
@@ -269,5 +329,95 @@ struct PillButtonStyle: ButtonStyle {
             .foregroundStyle(accent)
             .padding(.horizontal, 16).frame(height: 36)
             .background(Capsule().fill(accent.opacity(configuration.isPressed ? 0.28 : 0.16)))
+    }
+}
+
+/// Selector de tipo de filtro: lista oscura con el dibujo de cada curva, como en Luna Player.
+struct TypePicker: View {
+    let selection: FilterType
+    let onPick: (FilterType) -> Void
+    @Environment(\.accent) private var accent
+    @Local private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack {
+                Text(L("Tipo", "Type")).foregroundStyle(Theme.soft)
+                Text(selection.label).foregroundStyle(accent).fontWeight(.semibold)
+                Spacer()
+                FilterIcon(type: selection, color: Theme.ink).frame(width: 64, height: 22)
+                Image(systemName: "chevron.down").foregroundStyle(Theme.ink)
+            }
+            .font(Theme.font(17))
+            .padding(.horizontal, 18)
+            .frame(height: 52)
+            .background(Capsule().fill(Color.white.opacity(0.06)))
+            .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(FilterType.allCases) { t in
+                    let on = t == selection
+                    Button {
+                        onPick(t)
+                        open = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark").opacity(on ? 1 : 0).foregroundStyle(accent)
+                            Text(t.label)
+                                .font(Theme.font(19, on ? .semibold : .regular))
+                                .foregroundStyle(on ? accent : Theme.ink)
+                            Spacer(minLength: 24)
+                            FilterIcon(type: t, color: accent).frame(width: 72, height: 26)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(height: 46)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 10)
+            .frame(width: 330)
+            .background(Color.black)
+            .preferredColorScheme(.dark)
+        }
+    }
+}
+
+/// Dibujo de un tipo de filtro con su línea de 0 dB de fondo.
+struct FilterIcon: View {
+    let type: FilterType
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            GeometryReader { g in
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: g.size.height / 2))
+                    p.addLine(to: CGPoint(x: g.size.width, y: g.size.height / 2))
+                }
+                .stroke(Theme.ink.opacity(0.22), lineWidth: 1)
+            }
+            FilterShape(type: type).stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+/// Dibujo del tipo de punto del modo Pen: curva suave o esquina.
+struct PointTypeShape: Shape {
+    let corner: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        if corner {
+            p.addLine(to: CGPoint(x: r.midX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        } else {
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY), control: CGPoint(x: r.midX, y: r.minY - r.height * 0.9))
+        }
+        return p
     }
 }

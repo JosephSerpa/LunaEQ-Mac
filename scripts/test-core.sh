@@ -8,7 +8,7 @@ cargo build --release --manifest-path engine/Cargo.toml
 SRC=app/Sources/LunaEQ
 mkdir -p build
 swiftc -O -swift-version 5 -I app/Sources/CLunaDSP \
-  $SRC/Model/Profile.swift $SRC/Model/L10n.swift $SRC/Model/ProfileStore.swift \
+  $SRC/Model/Profile.swift $SRC/Model/Pen.swift $SRC/Model/L10n.swift $SRC/Model/ProfileStore.swift \
   $SRC/Audio/DSP.swift $SRC/UI/EditorState.swift tests/core/main.swift \
   -L engine/target/release -lluna_dsp -o build/core_test
 HOME="$(mktemp -d)" ./build/core_test

@@ -5,7 +5,8 @@ import SwiftUI
 /// - Arrastrar un punto: izquierda/derecha cambia la frecuencia, arriba/abajo la ganancia.
 /// - Rueda o dos dedos sobre la gráfica: cambia la Q del punto elegido.
 /// - Doble clic en un hueco: agrega un punto. Suprimir: lo borra.
-/// - Modo Pen: dibujas la curva con el mouse.
+/// - Modo Pen (como la pluma de Illustrator): clic en un hueco agrega un ancla; arrastrar un ancla la mueve;
+///   arrastrar sus manejadores cambia la inclinación; Opción+clic alterna entre suave y esquina.
 /// - Pellizcar: zoom.
 struct EqGraphView: View {
     @Environment(ProfileStore.self) private var store
@@ -13,8 +14,13 @@ struct EqGraphView: View {
     @Environment(AudioController.self) private var audio
     @Environment(\.accent) private var accent
 
-    @Local private var dragging: Int?
-    @Local private var penStroke: [[Double]] = []
+    private enum DragTarget: Equatable {
+        case band(Int)
+        case anchor(UUID)
+        case handle(UUID, left: Bool)
+    }
+
+    @Local private var dragTarget: DragTarget?
     @Local private var hovering = false
     @Local private var scrollMonitor: Any?
     @Local private var zoomStart: (Double, Double)?
@@ -170,12 +176,44 @@ struct EqGraphView: View {
         }
     }
 
+    private func pt(_ f: Double, _ g: Double, _ size: CGSize) -> CGPoint {
+        CGPoint(x: x(f, size.width), y: y(g, size.height))
+    }
+
     private func drawPen(_ ctx: GraphicsContext, _ size: CGSize) {
         guard let layer else { return }
-        let pts = penStroke.isEmpty ? layer.points : mergedPoints(layer.points, penStroke)
-        for pt in pts where pt.count == 2 && pt[0] >= editor.zoomLo && pt[0] <= editor.zoomHi {
-            let p = CGPoint(x: x(pt[0], size.width), y: y(pt[1], size.height))
-            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)), with: .color(Theme.ink.opacity(0.8)))
+        let a = layer.anchors
+        let sel = editor.selectedBand
+        // Manejadores del ancla elegida.
+        if let hp = PenMath.handlePoints(a, sel) {
+            let p = pt(a[sel].freq, a[sel].gain, size)
+            for h in [hp.left, hp.right] {
+                let q = pt(h.0, h.1, size)
+                var line = Path()
+                line.move(to: p)
+                line.addLine(to: q)
+                ctx.stroke(line, with: .color(Theme.ink.opacity(0.6)), lineWidth: 1.5)
+                ctx.fill(Path(ellipseIn: CGRect(x: q.x - 8, y: q.y - 8, width: 16, height: 16)), with: .color(Theme.ink.opacity(0.85)))
+                ctx.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(Theme.dark))
+            }
+        }
+        for (i, an) in a.enumerated() where an.freq >= editor.zoomLo * 0.9 && an.freq <= editor.zoomHi * 1.1 {
+            let p = pt(an.freq, an.gain, size)
+            let tone = Theme.overloadTint(accent, an.gain + profile.preampDb)
+            if i == sel {
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 24, y: p.y - 24, width: 48, height: 48)), with: .color(tone.opacity(0.28)))
+                let r: CGFloat = 11
+                let shape = an.corner ? Path(roundedRect: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r), cornerRadius: 3)
+                                      : Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                ctx.fill(shape, with: .color(Theme.ink))
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(Theme.dark))
+            } else {
+                let r: CGFloat = 8
+                let shape = an.corner ? Path(roundedRect: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r), cornerRadius: 2)
+                                      : Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                ctx.fill(shape, with: .color(tone))
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)), with: .color(Theme.dark))
+            }
         }
     }
 
@@ -199,6 +237,25 @@ struct EqGraphView: View {
         return best
     }
 
+    /// Qué hay bajo el cursor en modo Pen: primero los manejadores del ancla elegida, luego las anclas.
+    private func hitPen(_ loc: CGPoint, w: CGFloat, h: CGFloat) -> DragTarget? {
+        guard let layer else { return nil }
+        let a = layer.anchors
+        let size = CGSize(width: w, height: h)
+        func dist(_ q: CGPoint) -> CGFloat { ((q.x - loc.x) * (q.x - loc.x) + (q.y - loc.y) * (q.y - loc.y)).squareRoot() }
+        if let hp = PenMath.handlePoints(a, editor.selectedBand) {
+            let id = a[editor.selectedBand].id
+            if dist(pt(hp.left.0, hp.left.1, size)) < 14 { return .handle(id, left: true) }
+            if dist(pt(hp.right.0, hp.right.1, size)) < 14 { return .handle(id, left: false) }
+        }
+        var best: (UUID, CGFloat)?
+        for an in a {
+            let d = dist(pt(an.freq, an.gain, size))
+            if d < 22 && d < (best?.1 ?? .infinity) { best = (an.id, d) }
+        }
+        return best.map { .anchor($0.0) }
+    }
+
     private func updateLayer(_ change: (inout Layer) -> Void) {
         store.edit { p in
             var ls = p.layers(for: editor.group)
@@ -209,68 +266,125 @@ struct EqGraphView: View {
         }
     }
 
+    /// Cambia las anclas, recalcula la curva y mantiene elegida el ancla `keep`.
+    private func updateAnchors(keep id: UUID? = nil, _ change: (inout [PenAnchor]) -> Void) {
+        var newIndex: Int?
+        updateLayer { l in
+            change(&l.anchors)
+            l.syncPen()
+            if let id { newIndex = l.anchors.firstIndex { $0.id == id } }
+        }
+        if let newIndex { editor.selectedBand = newIndex }
+    }
+
+    private func rawDb(_ yy: CGFloat, _ h: CGFloat) -> Double {
+        EQMath.minDb + (1 - Double(yy / max(h, 1))) * (EQMath.maxDb - EQMath.minDb)
+    }
+
+    private func roundedFreq(_ f: Double) -> Double {
+        let c = min(max(f, 20), 20000)
+        return c < 1000 ? c.rounded() : (c / 10).rounded() * 10
+    }
+
     private func dragGesture(w: CGFloat, h: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 1)
             .onChanged { g in
-                if mode == .pen {
-                    let f = freq(min(max(g.location.x, 0), w), w)
-                    let d = min(max(EQMath.minDb + (1 - Double(g.location.y / h)) * (EQMath.maxDb - EQMath.minDb), -20), 20)
-                    penStroke.append([f, (d * 10).rounded() / 10])
-                    return
+                if dragTarget == nil {
+                    if mode == .pen {
+                        dragTarget = hitPen(g.startLocation, w: w, h: h)
+                        if case let .anchor(id)? = dragTarget, let i = layer?.anchors.firstIndex(where: { $0.id == id }) {
+                            editor.selectedBand = i
+                        }
+                    } else if let i = nearest(g.startLocation, w: w, h: h) {
+                        dragTarget = .band(i)
+                        editor.selectedBand = i
+                    }
                 }
-                if dragging == nil {
-                    dragging = nearest(g.startLocation, w: w, h: h)
-                    if let i = dragging { editor.selectedBand = i }
-                }
-                guard let i = dragging else { return }
-                let f = min(max(freq(min(max(g.location.x, 0), w), w), 20), 20000)
-                let gain = db(min(max(g.location.y, 0), h), h)
-                updateLayer { l in
-                    guard l.bands.indices.contains(i) else { return }
-                    l.bands[i].freq = f < 1000 ? f.rounded() : (f / 10).rounded() * 10
-                    if l.bands[i].type.usesGain { l.bands[i].gain = gain }
+                let loc = CGPoint(x: min(max(g.location.x, 0), w), y: min(max(g.location.y, 0), h))
+                switch dragTarget {
+                case let .band(i)?:
+                    let f = roundedFreq(freq(loc.x, w))
+                    let gain = db(loc.y, h)
+                    updateLayer { l in
+                        guard l.bands.indices.contains(i) else { return }
+                        l.bands[i].freq = f
+                        if l.bands[i].type.usesGain { l.bands[i].gain = gain }
+                    }
+                case let .anchor(id)?:
+                    let f = roundedFreq(freq(loc.x, w))
+                    let gain = db(loc.y, h)
+                    updateAnchors(keep: id) { a in
+                        guard let i = a.firstIndex(where: { $0.id == id }) else { return }
+                        a[i].freq = f
+                        a[i].gain = gain
+                    }
+                case let .handle(id, left)?:
+                    let hx = log2(freq(loc.x, w))
+                    let hg = rawDb(loc.y, h)
+                    updateAnchors(keep: id) { a in
+                        guard let i = a.firstIndex(where: { $0.id == id }) else { return }
+                        let dx = hx - a[i].x
+                        // El manejador izquierdo no puede cruzar a la derecha del ancla, ni al revés.
+                        guard left ? dx < -0.02 : dx > 0.02 else { return }
+                        a[i].slope = min(max((hg - a[i].gain) / dx, -PenMath.maxSlope), PenMath.maxSlope)
+                        a[i].slope = (a[i].slope * 10).rounded() / 10
+                        a[i].corner = false
+                    }
+                case nil:
+                    break
                 }
             }
-            .onEnded { _ in
-                if mode == .pen, !penStroke.isEmpty {
-                    let stroke = penStroke
-                    updateLayer { l in l.points = mergedPoints(l.points, stroke) }
-                    penStroke = []
-                }
-                dragging = nil
-            }
-    }
-
-    /// Reemplaza los puntos del dibujo que quedan dentro del tramo nuevo.
-    private func mergedPoints(_ old: [[Double]], _ stroke: [[Double]]) -> [[Double]] {
-        guard let lo = stroke.map({ $0[0] }).min(), let hi = stroke.map({ $0[0] }).max() else { return old }
-        // Un punto cada ~1/24 de octava basta: se reduce el trazo.
-        var thinned: [[Double]] = []
-        for p in stroke.sorted(by: { $0[0] < $1[0] }) {
-            if let last = thinned.last, log2(p[0] / last[0]) < 1.0 / 24 { continue }
-            thinned.append(p)
-        }
-        let kept = old.filter { $0.count == 2 && ($0[0] < lo || $0[0] > hi) }
-        return (kept + thinned).sorted { $0[0] < $1[0] }
+            .onEnded { _ in dragTarget = nil }
     }
 
     private func select(at loc: CGPoint, w: CGFloat, h: CGFloat) {
-        if mode == .parametric, let i = nearest(loc, w: w, h: h) { editor.selectedBand = i }
+        if mode == .parametric {
+            if let i = nearest(loc, w: w, h: h) { editor.selectedBand = i }
+            return
+        }
+        // Pen: clic en un ancla la elige (con Opción alterna suave/esquina); clic en un hueco agrega un ancla.
+        guard let layer else { return }
+        switch hitPen(loc, w: w, h: h) {
+        case let .anchor(id)?:
+            guard let i = layer.anchors.firstIndex(where: { $0.id == id }) else { return }
+            editor.selectedBand = i
+            if NSEvent.modifierFlags.contains(.option) {
+                updateAnchors(keep: id) { a in
+                    a[i].corner.toggle()
+                    if !a[i].corner { a[i].slope = PenMath.autoSlope(a, i) }
+                }
+            }
+        case .handle?:
+            break
+        case nil:
+            guard layer.anchors.count < 32 else { return }
+            let new = PenAnchor(freq: roundedFreq(freq(loc.x, w)), gain: db(loc.y, h))
+            updateAnchors(keep: new.id) { a in
+                a.append(new)
+                a = PenMath.sorted(a)
+                if let i = a.firstIndex(where: { $0.id == new.id }) { a[i].slope = PenMath.autoSlope(a, i) }
+            }
+        }
     }
 
     private func addBand(at loc: CGPoint, w: CGFloat, h: CGFloat) {
         guard mode == .parametric, let layer, nearest(loc, w: w, h: h) == nil,
               layer.bands.count < EditorState.maxBands else { return }
-        let f = freq(loc.x, w)
-        let band = Band(freq: f < 1000 ? f.rounded() : (f / 10).rounded() * 10, gain: db(loc.y, h))
+        let band = Band(freq: roundedFreq(freq(loc.x, w)), gain: db(loc.y, h))
         updateLayer { $0.bands.append(band) }
         editor.selectedBand = layer.bands.count
     }
 
     private func removeSelected() {
-        guard mode == .parametric, let layer, layer.bands.indices.contains(editor.selectedBand) else { return }
+        guard let layer else { return }
         let i = editor.selectedBand
-        updateLayer { $0.bands.remove(at: i) }
+        if mode == .pen {
+            guard layer.anchors.indices.contains(i) else { return }
+            updateAnchors { $0.remove(at: i) }
+        } else {
+            guard layer.bands.indices.contains(i) else { return }
+            updateLayer { $0.bands.remove(at: i) }
+        }
         editor.selectedBand = max(0, i - 1)
     }
 
@@ -279,7 +393,18 @@ struct EqGraphView: View {
     private func installScrollMonitor() {
         guard scrollMonitor == nil else { return }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            guard hovering, mode == .parametric, let b = selectedBand else { return event }
+            guard hovering else { return event }
+            if mode == .pen {
+                guard let layer, layer.anchors.indices.contains(editor.selectedBand) else { return event }
+                let i = editor.selectedBand
+                let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.05 : event.scrollingDeltaY * 0.5
+                updateAnchors(keep: layer.anchors[i].id) { a in
+                    a[i].corner = false
+                    a[i].slope = min(max(((a[i].slope + delta) * 10).rounded() / 10, -PenMath.maxSlope), PenMath.maxSlope)
+                }
+                return nil
+            }
+            guard let b = selectedBand else { return event }
             let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.004 : event.scrollingDeltaY * 0.05
             let q = min(max(b.q * pow(10, delta), 0.3), 8)
             let i = editor.selectedBand
