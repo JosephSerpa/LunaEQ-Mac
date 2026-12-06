@@ -19,12 +19,21 @@ enum Theme {
     static let background = LinearGradient(colors: [bgTop, Color(hex: 0x4A3C34), bgBottom],
                                            startPoint: .top, endPoint: .bottom)
 
+    /// Outfit (la fuente de Luna Player). Cada peso es un archivo con su propio nombre.
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Outfit", size: size).weight(weight)
+        let name: String
+        switch weight {
+        case .bold, .heavy, .black: name = "OutfitThin-Bold"
+        case .semibold: name = "OutfitThin-SemiBold"
+        case .medium: name = "OutfitThin-Medium"
+        default: name = "OutfitThin-Regular"
+        }
+        return .custom(name, size: size)
     }
 
+    /// Sora Light para los títulos grandes, como «Equalizer» en Luna.
     static func title(_ size: CGFloat) -> Font {
-        .custom("Sora", size: size).weight(.light)
+        .custom("Sora-Light", size: size)
     }
 
     /// Registra las fuentes de Luna (Outfit y Sora) que van dentro de la app.
@@ -100,7 +109,7 @@ struct RoundButton: View {
     var help: String = ""
     let action: () -> Void
     @Environment(\.accent) private var accent
-    @State private var hover = false
+    @Local private var hover = false
 
     var body: some View {
         Button(action: action) {
@@ -158,7 +167,7 @@ struct PillPicker<T: Hashable>: View {
 /// Ícono «!» de ayuda, como en Luna. Al hacer clic muestra la explicación.
 struct InfoDot: View {
     let text: String
-    @State private var shown = false
+    @Local private var shown = false
 
     var body: some View {
         Button { shown.toggle() } label: {

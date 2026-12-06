@@ -13,11 +13,11 @@ struct EqGraphView: View {
     @Environment(AudioController.self) private var audio
     @Environment(\.accent) private var accent
 
-    @State private var dragging: Int?
-    @State private var penStroke: [[Double]] = []
-    @State private var hovering = false
-    @State private var scrollMonitor: Any?
-    @State private var zoomStart: (Double, Double)?
+    @Local private var dragging: Int?
+    @Local private var penStroke: [[Double]] = []
+    @Local private var hovering = false
+    @Local private var scrollMonitor: Any?
+    @Local private var zoomStart: (Double, Double)?
 
     private var profile: Profile { store.editing }
     private var layers: [Layer] { profile.layers(for: editor.group) }

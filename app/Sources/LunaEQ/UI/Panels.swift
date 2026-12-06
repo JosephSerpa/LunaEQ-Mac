@@ -5,7 +5,7 @@ struct OverviewView: View {
     @Environment(ProfileStore.self) private var store
     @Environment(EditorState.self) private var editor
     @Environment(\.accent) private var accent
-    @State private var grab: Double?
+    @Local private var grab: Double?
 
     var body: some View {
         GeometryReader { geo in

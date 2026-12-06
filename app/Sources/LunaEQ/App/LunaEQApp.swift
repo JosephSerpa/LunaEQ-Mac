@@ -3,15 +3,15 @@ import SwiftUI
 
 @main
 struct LunaEQApp: App {
-    @State private var store: ProfileStore
-    @State private var audio: AudioController
-    @State private var editor = EditorState()
+    @Local private var store: ProfileStore
+    @Local private var audio: AudioController
+    @Local private var editor = EditorState()
 
     init() {
         Theme.registerFonts()
         let s = ProfileStore()
-        _store = State(initialValue: s)
-        _audio = State(initialValue: AudioController(store: s))
+        _store = Local(wrappedValue: s)
+        _audio = Local(wrappedValue: AudioController(store: s))
     }
 
     var body: some Scene {

@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # Compila Luna EQ para Mac (Apple Silicon) y arma build/Luna EQ.app.
 #
-# Requisitos: Xcode o las Command Line Tools (xcode-select --install) y Rust
-# (https://rustup.rs) con el destino aarch64-apple-darwin.
+# Requisitos: las Command Line Tools de Xcode (xcode-select --install) y Rust
+# (https://rustup.rs). No hace falta Xcode completo.
 #
 # Uso:
-#   ./scripts/build.sh            # compila y firma ad-hoc
+#   ./scripts/build.sh              # compila y firma ad-hoc
+#   ./scripts/build.sh --install    # además la copia a ~/Applications y la abre
 #   SIGN_ID="Apple Development: Tu Nombre (XXXX)" ./scripts/build.sh
-#                                 # firma con tu certificado: el permiso de audio no se pide en cada compilación
+#                                   # firma con tu certificado: el permiso de audio no se pide en cada compilación
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
+export PATH="$HOME/.cargo/bin:$PATH"
+
+echo "▸ Entorno"
+echo "  xcode-select: $(xcode-select -p 2>&1)"
+ls /Applications 2>/dev/null | grep -i xcode | sed 's/^/  app: /' || true
 
 echo "▸ Motor DSP (Rust)"
 rustup target add aarch64-apple-darwin >/dev/null 2>&1 || true
@@ -30,6 +36,26 @@ cp app/Resources/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"
 
 echo "▸ Firma"
 codesign --force --timestamp=none -s "${SIGN_ID:--}" "$APP"
-
 echo "✓ Listo: $APP"
-echo "  Ábrelo con:  open \"$APP\""
+
+# Instalar y abrir (con --install, o si existe .install-run, que usa scripts/dev-loop.sh).
+if [ "${1:-}" = "--install" ] || [ -f .install-run ]; then
+  rm -f .install-run
+  pkill -x LunaEQ 2>/dev/null || true
+  sleep 1
+  mkdir -p "$HOME/Applications"
+  rm -rf "$HOME/Applications/Luna EQ.app"
+  cp -R "$APP" "$HOME/Applications/"
+  echo "▸ Instalada en ~/Applications/Luna EQ.app"
+  open "$HOME/Applications/Luna EQ.app"
+  sleep 4
+  echo "  procesos: $(pgrep -lx LunaEQ || echo 'ninguno')"
+fi
+
+# Depuración: si existe .debug-run, abre el binario directo y guarda su salida en run-direct.log.
+if [ -f .debug-run ]; then
+  rm -f .debug-run
+  pkill -x LunaEQ 2>/dev/null || true
+  ( "$APP/Contents/MacOS/LunaEQ" > run-direct.log 2>&1; echo "salió con código $?" >> run-direct.log ) &
+  sleep 6
+fi

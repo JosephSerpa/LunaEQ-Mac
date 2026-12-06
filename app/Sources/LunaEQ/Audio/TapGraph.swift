@@ -40,15 +40,16 @@ final class TapGraph {
                 var channels = 2
                 switch s.kind {
                 case let .global(excluding, multichannel):
-                    let ex = excluding.map { NSNumber(value: $0) }
+                    // En macOS 27 la API recibe los AudioObjectID directamente.
+                    let ex = excluding
                     if multichannel && output.channels > 2 {
-                        desc = CATapDescription(excludingProcesses: ex, andDeviceUID: output.uid, withStream: 0)
+                        desc = CATapDescription(__excludingProcesses: ex.map { NSNumber(value: $0) }, andDeviceUID: output.uid, withStream: 0)
                         channels = output.channels
                     } else {
                         desc = CATapDescription(stereoGlobalTapButExcludeProcesses: ex)
                     }
                 case let .app(processes):
-                    desc = CATapDescription(stereoMixdownOfProcesses: processes.map { NSNumber(value: $0) })
+                    desc = CATapDescription(stereoMixdownOfProcesses: processes)
                 }
                 desc.uuid = UUID()
                 desc.name = "Luna EQ – \(s.key)"
@@ -66,6 +67,7 @@ final class TapGraph {
                 if AudioObjectGetPropertyData(tapID, &addr, 0, nil, &size, &fmt) == noErr, fmt.mChannelsPerFrame > 0 {
                     channels = Int(fmt.mChannelsPerFrame)
                 }
+                lunaLog("tap \(s.key): id \(tapID), \(channels) canales, \(fmt.mSampleRate) Hz, flags \(fmt.mFormatFlags)")
                 s.engine.setSampleRate(output.sampleRate)
                 s.engine.setChannels(channels)
                 lanes.append(.init(engine: s.engine.raw, channels: channels, isApp: { if case .app = s.kind { return true }; return false }()))
@@ -91,6 +93,7 @@ final class TapGraph {
             CA.set(aggregateID, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, requested)
             let actual: UInt32 = CA.get(aggregateID, kAudioDevicePropertyBufferFrameSize, default: requested)
 
+            lunaLog("agregado \(aggregateID) sobre \(output.name) (\(output.uid)), búfer pedido \(requested), real \(actual)")
             self.bufferFrames = actual
             self.tapIDs = tapIDs
             self.aggregateID = aggregateID
@@ -132,12 +135,21 @@ final class TapGraph {
         for t in taps.reversed() { AudioHardwareDestroyProcessTap(t) }
     }
 
+    var diagnostics: String { render.diagnostics }
+
     /// Delay que añade Luna EQ, estimado: búfer + latencia de entrada del tap + margen de seguridad.
     var addedLatencyMs: Double {
         let sr = output.sampleRate > 0 ? output.sampleRate : 48_000
         let inLat: UInt32 = CA.get(aggregateID, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput, default: 0)
         let inSafety: UInt32 = CA.get(aggregateID, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeInput, default: 0)
-        return Double(bufferFrames + inLat + inSafety) / sr * 1000
+        let outLat: UInt32 = CA.get(aggregateID, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, default: 0)
+        let outSafety: UInt32 = CA.get(aggregateID, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, default: 0)
+        let devLat: UInt32 = CA.get(output.id, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, default: 0)
+        lunaLog("latencias (cuadros): búfer \(bufferFrames), entrada agg \(inLat) + \(inSafety), salida agg \(outLat) + \(outSafety), salida del dispositivo \(devLat)")
+        // El agregado reporta en la entrada la latencia del propio dispositivo (en Bluetooth es grande),
+        // que existe igual sin Luna EQ: se descuenta.
+        let extraIn = inLat > devLat ? inLat - devLat : 0
+        return Double(bufferFrames + extraIn + inSafety) / sr * 1000
     }
 }
 
@@ -155,6 +167,17 @@ final class RenderContext {
     private let laneCount: Int
     private let maxFrames: Int
     private let maxChannels = 8
+    // Diagnóstico: lo escribe el hilo de audio, lo lee el principal (solo para el registro).
+    private var diagCalls = 0
+    private var diagInputs = -1
+    private var diagInputChannels = (0, 0, 0, 0)
+    private var diagOutputs = -1
+    private var diagOutputChannels = 0
+    private var diagFrames = 0
+
+    var diagnostics: String {
+        "llamadas \(diagCalls), búferes de entrada \(diagInputs) \(diagInputChannels), salida \(diagOutputs) búferes / \(diagOutputChannels) canales, \(diagFrames) cuadros, carriles \(laneCount)"
+    }
 
     init(lanes: [LaneSpec], maxFrames: Int, outputChannels: Int) {
         laneCount = lanes.count
@@ -179,6 +202,15 @@ final class RenderContext {
     func process(input: UnsafePointer<AudioBufferList>, output: UnsafeMutablePointer<AudioBufferList>) {
         let ins = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         let outs = UnsafeMutableAudioBufferListPointer(output)
+        diagCalls &+= 1
+        if diagCalls == 10 {
+            diagInputs = ins.count
+            diagInputChannels = (ins.count > 0 ? Int(ins[0].mNumberChannels) : 0, ins.count > 1 ? Int(ins[1].mNumberChannels) : 0,
+                                 ins.count > 2 ? Int(ins[2].mNumberChannels) : 0, ins.count > 3 ? Int(ins[3].mNumberChannels) : 0)
+            diagOutputs = outs.count
+            diagOutputChannels = outs.reduce(0) { $0 + Int($1.mNumberChannels) }
+            diagFrames = ins.count > 0 ? Int(ins[ins.count - 1].mDataByteSize) / 4 / max(1, Int(ins[ins.count - 1].mNumberChannels)) : 0
+        }
 
         for b in outs {
             if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) }

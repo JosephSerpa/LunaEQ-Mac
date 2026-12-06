@@ -252,7 +252,7 @@ struct RoutingView: View {
 
 /// Abrir Luna EQ al iniciar sesión.
 struct LoginToggle: View {
-    @State private var on = SMAppService.mainApp.status == .enabled
+    @Local private var on = SMAppService.mainApp.status == .enabled
     var body: some View {
         Toggle(L("Abrir al iniciar sesión", "Open at login"), isOn: Binding(get: { on }, set: { v in
             do {

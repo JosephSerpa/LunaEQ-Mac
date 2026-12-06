@@ -100,8 +100,8 @@ struct TopBar: View {
     @Environment(AudioController.self) private var audio
     @Environment(EditorState.self) private var editor
     @Environment(\.accent) private var accent
-    @State private var renaming = false
-    @State private var newName = ""
+    @Local private var renaming = false
+    @Local private var newName = ""
 
     private var profile: Profile { store.editing }
     private var layerIdx: Int { profile.clampedLayerIndex(editor.layerIndex, group: editor.group) }
@@ -284,8 +284,8 @@ struct LayersStrip: View {
     @Environment(AudioController.self) private var audio
     @Environment(EditorState.self) private var editor
     @Environment(\.accent) private var accent
-    @State private var renamingIndex: Int?
-    @State private var newName = ""
+    @Local private var renamingIndex: Int?
+    @Local private var newName = ""
 
     var body: some View {
         @Bindable var editor = editor

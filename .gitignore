@@ -4,3 +4,10 @@
 .DS_Store
 *.xcodeproj/xcuserdata/
 .swiftpm/
+build.log
+build.status
+run.log
+run-direct.log
+.build-request
+.install-run
+.debug-run

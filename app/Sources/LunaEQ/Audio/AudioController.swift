@@ -79,6 +79,7 @@ final class AudioController {
 
     func rebuild(reason: String) {
         let newDevice = OutputDevice.current()
+        lunaLog("rebuild (\(reason)): salida \(newDevice?.name ?? "ninguna"), \(newDevice?.channels ?? 0) canales, \(newDevice?.sampleRate ?? 0) Hz, encendido \(store.settings.enabled)")
         if let d = newDevice { store.rememberDevice(uid: d.uid, name: d.name) }
 
         guard store.settings.enabled, let out = newDevice else {
@@ -130,6 +131,10 @@ final class AudioController {
             errorMessage = nil
             needsPermission = false
             latencyMs = g.addedLatencyMs
+            lunaLog("audio en marcha: \(sources.count) fuentes, delay añadido ≈ \(String(format: "%.2f", latencyMs)) ms, propio \(ownProcess)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak g] in
+                if let g { lunaLog("diagnóstico: \(g.diagnostics)") }
+            }
             lastPlan = plan
             watchDevice(out)
             // La primera vez, el proceso propio recién aparece al arrancar el audio:
@@ -140,12 +145,14 @@ final class AudioController {
                 return
             }
         } catch let e as CAError {
+            lunaLog("ERROR: \(e.localizedDescription)")
             graph = nil
             running = false
             errorMessage = e.localizedDescription
             // Sin permiso de captura de audio, crear el tap falla.
             needsPermission = e.what.contains("tap")
         } catch {
+            lunaLog("ERROR: \(error.localizedDescription)")
             graph = nil
             running = false
             errorMessage = error.localizedDescription
