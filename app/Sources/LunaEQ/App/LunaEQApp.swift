@@ -41,7 +41,7 @@ struct LunaEQApp: App {
                 .environment(audio)
                 .environment(editor)
         } label: {
-            Image(systemName: store.settings.enabled ? "moon.fill" : "moon")
+            Image(nsImage: store.settings.enabled ? MenuBarIcon.on : MenuBarIcon.off)
         }
         .menuBarExtraStyle(.window)
     }
