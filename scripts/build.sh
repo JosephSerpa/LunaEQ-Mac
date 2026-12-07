@@ -58,6 +58,12 @@ if [ "${1:-}" = "--install" ] || [ -f .install-run ]; then
   rm -rf "$HOME/Applications/Luna EQ.app"
   cp -R "$APP" "$HOME/Applications/"
   echo "▸ Instalada en ~/Applications/Luna EQ.app"
+  # Que macOS muestre una sola Luna EQ: se quita del registro la copia de compilación y se borra.
+  LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  "$LSREG" -u "$APP" 2>/dev/null || true
+  rm -rf "$APP"
+  touch "$ROOT/build/.metadata_never_index"
+  "$LSREG" -f "$HOME/Applications/Luna EQ.app" 2>/dev/null || true
   open "$HOME/Applications/Luna EQ.app"
   sleep 4
   echo "  procesos: $(pgrep -lx LunaEQ || echo 'ninguno')"
