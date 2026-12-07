@@ -55,6 +55,15 @@ if [ "${1:-}" = "--install" ] || [ -f .install-run ]; then
   pkill -x LunaEQ 2>/dev/null || true
   sleep 1
   mkdir -p "$HOME/Applications"
+  # Respaldo de la versión instalada antes de reemplazarla (comprimida, para que no salga
+  # duplicada en Launchpad). Se guardan las 3 últimas en ../Respaldos.
+  if [ -d "$HOME/Applications/Luna EQ.app" ]; then
+    BK="$ROOT/../Respaldos"
+    mkdir -p "$BK"
+    ditto -c -k --keepParent "$HOME/Applications/Luna EQ.app" "$BK/Luna EQ $(date +%Y-%m-%d_%H%M).zip"
+    ls -1t "$BK"/Luna\ EQ\ *.zip 2>/dev/null | tail -n +4 | while read -r old; do rm -f "$old"; done
+    echo "▸ Respaldo de la versión anterior en Respaldos/"
+  fi
   rm -rf "$HOME/Applications/Luna EQ.app"
   cp -R "$APP" "$HOME/Applications/"
   echo "▸ Instalada en ~/Applications/Luna EQ.app"

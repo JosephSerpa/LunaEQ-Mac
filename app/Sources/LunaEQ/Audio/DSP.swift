@@ -22,6 +22,8 @@ final class DSPEngine {
     func setSampleRate(_ sr: Double) { luna_engine_set_sample_rate(raw, sr) }
     func setChannels(_ n: Int) { luna_engine_set_channels(raw, UInt32(n), nil) }
     func setBypass(_ on: Bool) { luna_engine_set_bypass(raw, on) }
+    /// Tono inaudible de 25 Hz para que audífonos Bluetooth no se duerman. nil = apagado.
+    func setKeepAlive(db: Double?) { luna_engine_set_keepalive_db(raw, Float(db ?? -200)) }
     func takePeakDb() -> Float { luna_engine_take_peak_db(raw) }
     func collect() { luna_engine_collect(raw) }
 }

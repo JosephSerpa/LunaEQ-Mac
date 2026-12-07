@@ -193,7 +193,18 @@ final class AudioController {
     /// Manda a cada motor el perfil que le toca (sin rearmar el grafo).
     /// Corre fuera del hilo principal: ajustar una curva dibujada tarda unos milisegundos.
     /// Si llegan muchos cambios seguidos (arrastrando un punto), solo se aplica el último.
+    /// ¿Va el tono para mantener despierto al dispositivo actual?
+    var keepAliveActive: Bool {
+        switch store.settings.keepAliveMode {
+        case "always": return true
+        case "bluetooth": return device?.isBluetooth == true
+        default: return false
+        }
+    }
+
     func pushProfiles() {
+        // El tono va solo en el motor global (si fuera en cada app, se sumaría varias veces).
+        engines[Self.globalKey]?.setKeepAlive(db: keepAliveActive ? store.settings.keepAliveDb : nil)
         let uid = device?.uid
         var work: [(DSPEngine, Profile)] = []
         if let g = engines[Self.globalKey] { work.append((g, store.resolvedProfile(app: nil, device: uid))) }

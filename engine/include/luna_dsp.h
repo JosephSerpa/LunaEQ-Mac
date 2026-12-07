@@ -26,6 +26,8 @@ void luna_engine_set_sample_rate(const LunaEngine *engine, double sample_rate);
 void luna_engine_set_channels(const LunaEngine *engine, uint32_t channels, const uint8_t *groups);
 void luna_engine_set_bypass(const LunaEngine *engine, bool bypass);
 float luna_engine_take_peak_db(const LunaEngine *engine);
+/// Tono inaudible de 25 Hz para que audífonos Bluetooth no se duerman en partes bajas. db <= -120 lo apaga.
+void luna_engine_set_keepalive_db(const LunaEngine *engine, float db);
 void luna_engine_collect(const LunaEngine *engine);
 
 /// Tiempo real. Procesa en el lugar `channels` búferes separados de `frames` muestras.

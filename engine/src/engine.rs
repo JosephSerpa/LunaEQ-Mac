@@ -22,6 +22,9 @@ pub const GROUP_CENTER: u8 = 1;
 pub const GROUP_SURROUND: u8 = 2;
 const GROUPS: usize = 3;
 const CHUNK: usize = 64;
+/// Frecuencia del tono para mantener despiertos audífonos Bluetooth: tan grave que no se oye
+/// a niveles bajos, pero suficiente para que el audífono no crea que hay silencio.
+pub const KEEPALIVE_HZ: f64 = 25.0;
 
 #[derive(Clone)]
 struct Group {
@@ -47,6 +50,8 @@ struct Chain {
     limiter: bool,
     ceiling: f32,
     smooth: f32,
+    /// Avance de fase por muestra del tono de "mantener despierto" (25 Hz).
+    keepalive_step: f64,
 }
 
 struct RtState {
@@ -56,6 +61,7 @@ struct RtState {
     wet: f32,
     preamp: f32,
     boost: f32,
+    keepalive_phase: f64,
 }
 
 struct Control {
@@ -71,6 +77,8 @@ pub struct Engine {
     epoch: AtomicU64,
     in_process: AtomicBool,
     bypass: AtomicBool,
+    /// Amplitud lineal del tono de "mantener despierto" (bits de f32); 0 = apagado.
+    keepalive: AtomicU32,
     peak_bits: AtomicU32,
     rt: UnsafeCell<RtState>,
     control: Mutex<Control>,
@@ -112,6 +120,7 @@ impl Engine {
             epoch: AtomicU64::new(0),
             in_process: AtomicBool::new(false),
             bypass: AtomicBool::new(false),
+            keepalive: AtomicU32::new(0),
             peak_bits: AtomicU32::new(0),
             rt: UnsafeCell::new(RtState {
                 z: [[State::default(); MAX_FILTERS]; MAX_CHANNELS],
@@ -120,6 +129,7 @@ impl Engine {
                 wet: 1.0,
                 preamp: 1.0,
                 boost: 1.0,
+                keepalive_phase: 0.0,
             }),
             control: Mutex::new(control),
         }
@@ -148,6 +158,7 @@ impl Engine {
             limiter: p.limiter,
             ceiling: db_to_lin(p.limiter_ceiling_db.clamp(-12.0, 0.0)),
             smooth: (1.0 - (-1.0 / (0.005 * fs)).exp()) as f32,
+            keepalive_step: 2.0 * std::f64::consts::PI * KEEPALIVE_HZ / fs,
         }
     }
 
@@ -208,6 +219,13 @@ impl Engine {
         self.publish(&mut c);
     }
 
+    /// Tono inaudible que evita que algunos audífonos Bluetooth se "duerman" en partes
+    /// muy bajas o en silencio (y corten el inicio de lo que viene). `db` <= -120 lo apaga.
+    pub fn set_keepalive_db(&self, db: f32) {
+        let amp = if db <= -120.0 { 0.0 } else { 10f32.powf(db.clamp(-80.0, -30.0) / 20.0) };
+        self.keepalive.store(amp.to_bits(), SeqCst);
+    }
+
     pub fn set_bypass(&self, on: bool) {
         self.bypass.store(on, SeqCst);
     }
@@ -253,6 +271,8 @@ impl Engine {
         let mut wet = [0f32; CHUNK];
         let mut pre = [0f32; CHUNK];
         let mut boost = [0f32; CHUNK];
+        let mut ka = [0f32; CHUNK];
+        let keep_amp = f32::from_bits(self.keepalive.load(SeqCst));
         let mut peak = 0f32;
         let k = chain.smooth;
         let c = chain.ceiling;
@@ -262,6 +282,13 @@ impl Engine {
         while start < frames {
             let len = CHUNK.min(frames - start);
             for i in 0..len {
+                ka[i] = if keep_amp > 0.0 {
+                    rt.keepalive_phase += chain.keepalive_step;
+                    if rt.keepalive_phase > std::f64::consts::TAU { rt.keepalive_phase -= std::f64::consts::TAU; }
+                    keep_amp * rt.keepalive_phase.sin() as f32
+                } else {
+                    0.0
+                };
                 rt.wet += (target_wet - rt.wet) * k;
                 rt.preamp += (chain.preamp - rt.preamp) * k;
                 rt.boost += (chain.boost - rt.boost) * k;
@@ -287,7 +314,7 @@ impl Engine {
                     } else {
                         y = y.clamp(-1.0, 1.0);
                     }
-                    let out = dry + (y - dry) * wet[i];
+                    let out = dry + (y - dry) * wet[i] + ka[i];
                     peak = peak.max(out.abs());
                     buf[start + i] = out;
                 }
@@ -406,6 +433,26 @@ mod tests {
         assert!((rms(&bufs[0][4800..]) - orig).abs() < 1e-4, "frontal intacto");
         let rear_db = 20.0 * (rms(&bufs[4][4800..]) / orig).log10();
         assert!((rear_db + 10.0).abs() < 0.2, "trasero {rear_db}");
+    }
+
+    #[test]
+    fn keepalive_adds_a_quiet_25hz_tone_only_when_on() {
+        let e = Engine::new(48_000.0);
+        let mut silent = vec![0f32; 48_000];
+        e.process(&mut [&mut silent[..]], 48_000);
+        assert!(silent.iter().all(|v| *v == 0.0), "apagado: el silencio sigue siendo silencio");
+        e.set_keepalive_db(-50.0);
+        let mut x = vec![0f32; 48_000];
+        e.process(&mut [&mut x[..]], 48_000);
+        let peak_db = 20.0 * x.iter().fold(0f32, |m, v| m.max(v.abs())).log10();
+        assert!((peak_db + 50.0).abs() < 0.2, "pico {peak_db} dB");
+        // 25 Hz: 25 ciclos por segundo = 50 cruces por cero.
+        let crossings = x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((24..=26).contains(&crossings), "{crossings} ciclos");
+        e.set_keepalive_db(-200.0);
+        let mut y = vec![0f32; 4800];
+        e.process(&mut [&mut y[..]], 4800);
+        assert!(y.iter().all(|v| *v == 0.0));
     }
 
     #[test]

@@ -24,6 +24,10 @@ struct Settings: Codable, Equatable {
     /// Tamaño de búfer: menos = menos delay, más = más estable.
     var bufferFrames: UInt32 = 256
     var accentHex: String = "C8AF7C"
+    /// Evitar cortes en partes bajas: "off", "bluetooth" (solo con audífonos Bluetooth) o "always".
+    var keepAliveMode: String = "bluetooth"
+    /// Nivel del tono de 25 Hz (dBFS). Más alto = más efectivo con audífonos muy "dormilones".
+    var keepAliveDb: Double = -50
 
     init() {}
 
@@ -38,6 +42,8 @@ struct Settings: Codable, Equatable {
         apps = try c.decodeIfPresent([String: AppRule].self, forKey: .apps) ?? [:]
         bufferFrames = try c.decodeIfPresent(UInt32.self, forKey: .bufferFrames) ?? d.bufferFrames
         accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex) ?? d.accentHex
+        keepAliveMode = try c.decodeIfPresent(String.self, forKey: .keepAliveMode) ?? d.keepAliveMode
+        keepAliveDb = try c.decodeIfPresent(Double.self, forKey: .keepAliveDb) ?? d.keepAliveDb
     }
 }
 

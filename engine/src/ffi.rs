@@ -79,6 +79,17 @@ pub unsafe extern "C" fn luna_engine_set_bypass(e: *const Engine, bypass: bool) 
     }
 }
 
+/// Tono inaudible (25 Hz) para que audífonos Bluetooth no se duerman en partes bajas.
+/// `db` <= -120 lo apaga.
+/// # Safety
+/// `e` válido.
+#[no_mangle]
+pub unsafe extern "C" fn luna_engine_set_keepalive_db(e: *const Engine, db: f32) {
+    if let Some(e) = e.as_ref() {
+        e.set_keepalive_db(db);
+    }
+}
+
 /// # Safety
 /// `e` válido.
 #[no_mangle]

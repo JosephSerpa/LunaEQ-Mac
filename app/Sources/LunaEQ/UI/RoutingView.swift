@@ -63,6 +63,34 @@ struct RoutingView: View {
                     }
                 }
                 HStack {
+                    Text(L("Evitar cortes en partes bajas", "Prevent dropouts in quiet parts")).font(Theme.font(16, .semibold)).foregroundStyle(Theme.ink)
+                    InfoDot(text: L("Muchos audífonos Bluetooth se «duermen» cuando el sonido es muy bajo y se cortan hasta que llega algo fuerte. Luna EQ suma un tono de 25 Hz tan débil que no se oye, para mantenerlos despiertos. Si aún se corta, sube la intensidad.",
+                                    "Many Bluetooth headphones \u{201C}fall asleep\u{201D} when the sound is very quiet and cut out until something loud plays. Luna EQ adds a 25 Hz tone so faint you can't hear it to keep them awake. If it still cuts out, raise the strength."))
+                    Spacer()
+                }
+                PillPicker(options: ["off", "bluetooth", "always"], selection: Binding(
+                    get: { store.settings.keepAliveMode },
+                    set: { v in store.setSettings { $0.keepAliveMode = v } })) {
+                    switch $0 {
+                    case "off": return L("Apagado", "Off")
+                    case "always": return L("Siempre", "Always")
+                    default: return L("Solo Bluetooth", "Bluetooth only")
+                    }
+                }
+                if store.settings.keepAliveMode != "off" {
+                    PillPicker(options: [-56.0, -50.0, -42.0], selection: Binding(
+                        get: { store.settings.keepAliveDb },
+                        set: { v in store.setSettings { $0.keepAliveDb = v } })) {
+                        switch $0 {
+                        case -56: return L("Suave", "Soft")
+                        case -42: return L("Fuerte", "Strong")
+                        default: return L("Media", "Medium")
+                        }
+                    }
+                    Text(audio.keepAliveActive ? L("Activo en este dispositivo.", "On for this device.") : L("No se usa en este dispositivo.", "Not used on this device."))
+                        .font(Theme.font(12)).foregroundStyle(Theme.faint)
+                }
+                HStack {
                     Text(L("Búfer", "Buffer")).font(Theme.font(16, .semibold)).foregroundStyle(Theme.ink)
                     InfoDot(text: L("Muestras por bloque. Menos = menos delay; si escuchas cortes, sube a 512.",
                                     "Samples per block. Lower = less delay; if you hear dropouts, raise it to 512."))
