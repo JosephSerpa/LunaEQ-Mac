@@ -25,6 +25,13 @@ if [ -f .stats-only ]; then
   exit 0
 fi
 
+# Solo abrir la versión instalada, sin compilar.
+if [ -f .open-only ]; then
+  rm -f .open-only
+  open "$HOME/Applications/Luna EQ.app" && sleep 2 && echo "  procesos: $(pgrep -lx LunaEQ)"
+  exit 0
+fi
+
 echo "▸ Entorno"
 echo "  xcode-select: $(xcode-select -p 2>&1)"
 ls /Applications 2>/dev/null | grep -i xcode | sed 's/^/  app: /' || true

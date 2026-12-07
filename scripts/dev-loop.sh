@@ -37,6 +37,7 @@ while true; do
         build|run) ./scripts/build.sh ;;
         install) ./scripts/build.sh --install ;;
         stop) pkill -x LunaEQ; true ;;
+        open) touch .open-only; ./scripts/build.sh ;;
         *) echo "acción desconocida" ;;
       esac
     } > build.log 2>&1
