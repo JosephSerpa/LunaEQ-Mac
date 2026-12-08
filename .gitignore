@@ -12,3 +12,4 @@ run-direct.log
 .install-run
 .debug-run
 .stats-only
+.open-only

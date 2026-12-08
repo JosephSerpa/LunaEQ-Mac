@@ -2,58 +2,94 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Ventana principal: el ecualizador estilo Luna Player o la pestaña de dispositivos y apps.
+/// Ventana principal: una sola barra arriba (junto a los botones de la ventana) con todas las
+/// opciones, y debajo solo el ecualizador o la pestaña de dispositivos y apps.
 struct MainView: View {
     @Environment(ProfileStore.self) private var store
-    @Environment(AudioController.self) private var audio
     @Environment(EditorState.self) private var editor
 
     var body: some View {
-        @Bindable var editor = editor
-        ZStack {
+        ZStack(alignment: .top) {
             Theme.background.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .center, spacing: 16) {
-                    Text(editor.tab == .equalizer ? L("Ecualizador", "Equalizer") : L("Dispositivos y apps", "Devices & apps"))
-                        .font(Theme.title(46)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    DeviceChip()
-                    PillPicker(options: [MainTab.equalizer, .routing], selection: $editor.tab) {
-                        $0 == .equalizer ? L("Ecualizador", "Equalizer") : L("Dispositivos y apps", "Devices & apps")
+            VStack(spacing: 0) {
+                TopBar()
+                    .frame(height: TopBar.height)
+                Group {
+                    if editor.tab == .equalizer {
+                        EqualizerPane()
+                    } else {
+                        RoutingView()
                     }
-                    .frame(width: 360)
                 }
-                if editor.tab == .equalizer {
-                    EqualizerPane()
-                } else {
-                    RoutingView()
-                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 22)
+                .padding(.top, 6)
             }
-            .padding(28)
+            .ignoresSafeArea(edges: .top)
         }
+        .background(WindowChrome())
         .environment(\.accent, Color(hexString: store.settings.accentHex))
         .preferredColorScheme(.dark)
         .tint(Color(hexString: store.settings.accentHex))
     }
 }
 
-/// Dispositivo actual y delay añadido.
+/// Barra de título alta (52 pt) y transparente: los botones rojo/amarillo/verde quedan centrados
+/// a la altura de la barra de opciones. Usa una barra de herramientas vacía de AppKit, sin ítems,
+/// para que macOS no dibuje nada encima.
+struct WindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { ChromeView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ChromeView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let w = window else { return }
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.styleMask.insert(.fullSizeContentView)
+            if w.toolbar == nil {
+                let tb = NSToolbar(identifier: "LunaEQ.chrome")
+                tb.showsBaselineSeparator = false
+                tb.allowsUserCustomization = false
+                w.toolbar = tb
+            }
+            w.toolbarStyle = .unified
+            w.titlebarSeparatorStyle = .none
+        }
+    }
+}
+
+/// Dispositivo actual y delay añadido, en corto (el detalle va en la ayuda al pasar el ratón).
 struct DeviceChip: View {
     @Environment(AudioController.self) private var audio
     @Environment(ProfileStore.self) private var store
     @Environment(\.accent) private var accent
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: audio.device?.symbol ?? "speaker.slash").foregroundStyle(accent)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(audio.device?.name ?? L("Sin salida", "No output")).font(Theme.font(14, .semibold)).foregroundStyle(Theme.ink)
-                Text(status).font(Theme.font(12)).foregroundStyle(audio.errorMessage == nil ? Theme.soft : Theme.overload)
-            }
+        HStack(spacing: 8) {
+            Image(systemName: audio.device?.symbol ?? "speaker.slash")
+                .foregroundStyle(audio.errorMessage == nil ? accent : Theme.overload)
+            Text(audio.device?.name ?? L("Sin salida", "No output"))
+                .font(Theme.font(13, .medium)).foregroundStyle(Theme.ink)
+                .lineLimit(1).truncationMode(.tail)
+            Text(short).font(Theme.font(12))
+                .foregroundStyle(audio.errorMessage == nil ? Theme.soft : Theme.overload)
+                .lineLimit(1).fixedSize()
         }
-        .padding(.horizontal, 16).frame(height: 48)
-        .background(Capsule().fill(Theme.card))
+        .padding(.horizontal, 12).frame(height: TopBar.control)
+        .background(Capsule().fill(Color.white.opacity(0.04)))
         .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
+        .frame(maxWidth: 230, alignment: .trailing)
+        .fixedSize(horizontal: false, vertical: true)
+        .help((audio.device?.name ?? L("Sin salida", "No output")) + " · " + status)
+    }
+
+    private var short: String {
+        if !store.settings.enabled { return L("Directo", "Direct") }
+        if audio.errorMessage != nil { return L("Error", "Error") }
+        if audio.running { return String(format: "%.1f ms", audio.latencyMs) }
+        return "…"
     }
 
     private var status: String {
@@ -64,11 +100,44 @@ struct DeviceChip: View {
     }
 }
 
+/// Pestañas en íconos: ecualizador y dispositivos/apps.
+struct TabIcons: View {
+    @Environment(EditorState.self) private var editor
+    @Environment(\.accent) private var accent
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            item(.equalizer, "slider.vertical.3", L("Ecualizador", "Equalizer"))
+            item(.routing, "hifispeaker.2", L("Dispositivos y apps", "Devices & apps"))
+        }
+        .padding(3)
+        .frame(height: TopBar.control)
+        .background(Capsule().fill(Color.white.opacity(0.04)))
+        .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
+    }
+
+    private func item(_ tab: MainTab, _ symbol: String, _ title: String) -> some View {
+        let on = editor.tab == tab
+        return Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(on ? Theme.dark : Theme.soft)
+            .frame(width: 40, height: TopBar.control - 6)
+            .background {
+                if on { Capsule().fill(accent).matchedGeometryEffect(id: "tab", in: ns) }
+            }
+            .contentShape(Capsule())
+            .onTapGesture {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { editor.tab = tab }
+            }
+            .help(title)
+    }
+}
+
 /// Pestaña del ecualizador.
 struct EqualizerPane: View {
     var body: some View {
         VStack(spacing: 16) {
-            TopBar()
             HStack(alignment: .top, spacing: 16) {
                 Card(padding: 18) {
                     HStack(spacing: 14) {
@@ -110,31 +179,46 @@ struct TopBar: View {
         return ls.isEmpty ? nil : ls[layerIdx]
     }
 
+    static let height: CGFloat = 52
+    static let control: CGFloat = 32
+
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
+            // Espacio para los botones rojo/amarillo/verde de la ventana.
+            Color.clear.frame(width: 70, height: 1)
+            TabIcons()
             profileMenu
-            targetChip
-            PillPicker(options: [EditorMode.parametric, .pen], selection: Binding(
-                get: { layer?.kind == .pen ? .pen : .parametric },
-                set: { setMode($0) })) { $0 == .parametric ? "Parametric" : "Pen" }
-                .frame(width: 280)
-            InfoDot(text: L("Parametric: puntos con tipo, frecuencia, ganancia y Q. Pen: anclas unidas por una curva, como la pluma de Illustrator. Al cambiar, el sonido se conserva.",
+            // Solo cuando editas el perfil de una app; el dispositivo ya se ve a la derecha.
+            if case .app = editor.target { targetChip }
+            Spacer(minLength: 8)
+            if editor.tab == .equalizer {
+                PillPicker(options: [EditorMode.parametric, .pen], selection: Binding(
+                    get: { layer?.kind == .pen ? .pen : .parametric },
+                    set: { setMode($0) }), label: { $0 == .parametric ? "Parametric" : "Pen" },
+                    height: Self.control)
+                    .frame(width: 190)
+                    .help(L("Parametric: puntos con tipo, frecuencia, ganancia y Q. Pen: anclas unidas por una curva, como la pluma de Illustrator. Al cambiar, el sonido se conserva.",
                             "Parametric: points with type, frequency, gain and Q. Pen: anchors joined by a curve, like Illustrator's pen tool. Switching keeps the sound."))
-            RoundButton(symbol: "minus", help: L("Quitar el punto elegido (en Pen, el ancla)", "Remove the selected point (in Pen, the anchor)")) { removeBand() }
-            RoundButton(symbol: "plus", filled: true, help: L("Agregar un punto en el hueco más grande", "Add a point in the biggest gap")) { addBand() }
-            Spacer()
+                RoundButton(symbol: "minus", size: Self.control, help: L("Quitar el punto elegido (en Pen, el ancla)", "Remove the selected point (in Pen, the anchor)")) { removeBand() }
+                RoundButton(symbol: "plus", filled: true, size: Self.control, help: L("Agregar un punto en el hueco más grande", "Add a point in the biggest gap")) { addBand() }
+                Divider().frame(height: 20).padding(.horizontal, 2)
+            }
             if store.unsaved != nil {
                 Button(L("Guardar", "Save")) { store.saveUnsaved() }.buttonStyle(PillButtonStyle())
                 Button(L("Descartar", "Discard")) { store.discardUnsaved() }.buttonStyle(PillButtonStyle())
             }
-            autoSaveToggle
-            InfoDot(text: L("Con auto-save, cada cambio se guarda solo en el perfil que estás editando.",
-                            "With auto-save, every change is saved to the profile you're editing."))
-            RoundButton(symbol: "power", filled: store.settings.enabled, size: 64,
+            DeviceChip()
+            RoundButton(symbol: "power", filled: store.settings.enabled, size: Self.control + 2,
                         help: L("Encender o apagar Luna EQ. Apagado, el sonido va directo sin delay.",
                                 "Turn Luna EQ on or off. When off, sound goes direct with no delay.")) {
                 audio.setEnabled(!store.settings.enabled)
             }
+        }
+        .padding(.leading, 12).padding(.trailing, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // Arrastrar la barra mueve la ventana, como una barra de título normal.
+            Color.white.opacity(0.0001).gesture(WindowDragGesture())
         }
         .alert(L("Renombrar perfil", "Rename profile"), isPresented: $renaming) {
             TextField(L("Nombre", "Name"), text: $newName)
@@ -160,20 +244,26 @@ struct TopBar: View {
             Button(L("Importar AutoEQ (ParametricEQ.txt)…", "Import AutoEQ (ParametricEQ.txt)…")) { Importers.autoEq(store: store, editor: editor) }
             Button(L("Importar perfil…", "Import profile…")) { Importers.profile(store: store) { choose($0) } }
             Button(L("Exportar perfil…", "Export profile…")) { Importers.export(store: store, name: profile.name) }
+            Divider()
+            Toggle(L("Auto-save (guardar cada cambio)", "Auto-save (save every change)"), isOn: Binding(
+                get: { store.settings.autoSave },
+                set: { v in store.setSettings { $0.autoSave = v } }))
         } label: {
-            HStack(spacing: 12) {
-                Text(L("Perfil", "Profile")).foregroundStyle(Theme.soft)
+            HStack(spacing: 8) {
                 Text(profile.name.uppercased()).foregroundStyle(accent).fontWeight(.semibold).lineLimit(1)
-                Image(systemName: "chevron.down").foregroundStyle(Theme.ink)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.soft)
             }
-            .font(Theme.font(19))
-            .padding(.horizontal, 22).frame(height: 56)
+            .font(Theme.font(14))
+            .padding(.horizontal, 14).frame(height: TopBar.control)
+            .frame(maxWidth: 220)
             .background(Capsule().fill(Color.white.opacity(0.05)))
             .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help(L("Perfil que estás editando. Aquí también: nuevo, duplicar, importar, exportar y auto-save.",
+                "Profile you're editing. Also here: new, duplicate, import, export and auto-save."))
     }
 
     /// Para quién es el perfil elegido arriba: el dispositivo actual o una app.
@@ -191,23 +281,10 @@ struct TopBar: View {
         }
         .font(Theme.font(13))
         .foregroundStyle(Theme.soft)
-        .padding(.horizontal, 12).frame(height: 32)
+        .padding(.horizontal, 12).frame(height: TopBar.control - 4)
         .background(Capsule().fill(Color.white.opacity(0.04)))
         .help(L("El perfil que elijas se usa aquí.", "The profile you pick is used here."))
-        .frame(maxWidth: 200)
-    }
-
-    private var autoSaveToggle: some View {
-        Button {
-            store.setSettings { $0.autoSave.toggle() }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: store.settings.autoSave ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 24)).foregroundStyle(store.settings.autoSave ? accent : Theme.soft)
-                Text("Auto-save").font(Theme.font(19, .medium)).foregroundStyle(Theme.ink)
-            }
-        }
-        .buttonStyle(.plain)
+        .frame(maxWidth: 170)
     }
 
     private func choose(_ name: String) {

@@ -1,0 +1,25 @@
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup target add aarch64-apple-darwin
+      - name: Pruebas del motor
+        run: cargo test --release --manifest-path engine/Cargo.toml
+      - name: Compilar la app
+        run: ./scripts/build.sh
+      - name: Empaquetar
+        run: ditto -c -k --keepParent "build/Luna EQ.app" "Luna-EQ.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luna-EQ
+          path: Luna-EQ.zip

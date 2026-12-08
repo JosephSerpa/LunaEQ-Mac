@@ -24,6 +24,8 @@ Ecualiza todo lo que suena en el Mac, cambia de perfil solo según el dispositiv
 | 5.1 / 7.1 | Hasta 8 canales; el centro y los traseros pueden tener capas propias. |
 | AutoEQ | Importa archivos `ParametricEQ.txt` de [AutoEq](https://github.com/jaakkopasanen/AutoEq). |
 | Barra de menú | Ícono de luna con ajustes rápidos: encendido, dispositivo y delay, curva actual, perfiles en un toque, preamp y perfil de las apps que suenan. |
+| Sin cortes en Bluetooth | Muchos audífonos Bluetooth se «duermen» en partes muy bajas y cortan el inicio de lo que sigue. Luna EQ suma un tono de 25 Hz casi inaudible para mantenerlos despiertos (Dispositivos y apps → Evitar cortes en partes bajas). |
+| Interfaz minimalista | Una sola barra arriba, junto a los botones de la ventana: pestañas, perfil (con auto-save, importar y exportar), Parametric/Pen, puntos, dispositivo con su delay y encendido. |
 | Abrir al iniciar sesión | En Dispositivos y apps → General. |
 | Idiomas | Español e inglés (según el idioma del sistema). |
 
